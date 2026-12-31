@@ -1,0 +1,64 @@
+name: Build hero models
+
+# Downloads the Quaternius CC0 packs, builds the three hero model files and commits them to main.
+# Run it by hand from the Actions tab (Run workflow), or let a push that changes the builder start it.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/build_models.py'
+      - '.github/workflows/models.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-hero-models
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node (for @gltf-transform/cli)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check Python
+        run: python3 --version
+
+      - name: Download sources and build models
+        run: python3 tools/build_models.py --out assets/characters
+
+      - name: Check the output files
+        run: |
+          set -euo pipefail
+          ls -l assets/characters
+          test -s assets/characters/hero-male.glb
+          test -s assets/characters/hero-female.glb
+          test -s assets/characters/hero-anims.glb
+
+      - name: Commit models to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/characters/hero-male.glb assets/characters/hero-female.glb assets/characters/hero-anims.glb
+          if git diff --cached --quiet; then
+            echo "Models unchanged; nothing to commit."
+            exit 0
+          fi
+          git commit -m "Build hero models from Quaternius CC0 packs
+
+          hero-male.glb, hero-female.glb (512 px WebP textures) and hero-anims.glb (17 clips).
+          Built by tools/build_models.py in the Build hero models workflow."
+          git push origin HEAD:main
