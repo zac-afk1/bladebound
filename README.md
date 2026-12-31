@@ -7,7 +7,7 @@ A small 3D dungeon hack and slash that runs in the browser. Built for iPhone Saf
 ## Play
 
 - **iPhone:** left thumb moves on the joystick. Right thumb uses **Attack** and **Dodge**. Tap **Attack** again during a swing to chain the 3-hit combo.
-- **Desktop:** `WASD` or arrow keys move, `J` or left click attacks, `Space` dodges, `B` opens the satchel, `Esc` or `P` pauses.
+- **Desktop:** `WASD` or arrow keys move, `J` or left click attacks, `Space` dodges, `B` opens Character & Inventory, `Esc` or `P` pauses.
 
 Pick a hero class after New Game: Warrior, Rogue, Mage or Cleric. Each has its own stats, attack rhythm and a skill on `E` (or the **Skill** button on phone).
 
@@ -38,14 +38,16 @@ The dungeon has 8 rooms (ids 0 to 7): 0 Ashen Gate, 1 Hall of Bones, 2 The Ossua
 | `js/enemies-models.js` | Real rigged monster models from `assets/monsters/` (lazy load, clone reuse, clip state, fallback to the code shapes). |
 | `js/loot.js` | Gear names and stats, rarity table, gold and gear drops. |
 | `js/inventory.js` | Four worn slots, satchel cap, equip and salvage rules. |
-| `js/ui.js` | HUD updates, satchel cards, toasts, banners, floating numbers. |
+| `js/ui.js` | HUD updates, toasts, banners, floating numbers. |
+| `js/char-window.js` | One Character + Inventory window: tabs, portrait, paper doll, worn strip, grid and item card, equip/salvage wiring. |
 | `js/fx.js` | Hit-feel particles and camera shake. |
 | `js/audio.js` | Synthesized sound effects, mute setting. |
 | `js/shell.js` | Class chip, skill ring, run stats, settings sheet, save slots. |
 | `js/save.js` | Versioned `localStorage` save, key `bladebound.save.v2` with three slots. Old v1 saves move into slot 1. |
 | `css/classes.css` | Class picker and skill button styles. |
 | `css/shell.css` | Settings sheet, save slots and desktop panel styles. |
-| `css/bag.css` | Satchel and Hero tab styles. |
+| `css/bag.css` | Legacy satchel styles, kept for older pages. |
+| `css/char-window.css` | Character + Inventory window frame, tabs, phone full-screen layout and short-screen scrolling. |
 | `css/fx.css` | FX toggle button styles. |
 | `js/vendor/three.module.js` | Three.js r160.1, vendored. No CDN is used. |
 
