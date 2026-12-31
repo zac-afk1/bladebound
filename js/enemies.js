@@ -1,9 +1,12 @@
-// Bladebound monsters: data-driven types, simple chase -> wind-up -> strike AI, hit flash, death.
-// To add a monster: add a type below and a model builder in models.js, then place it in world.js.
+// Bladebound monsters: data-driven types, chase -> wind-up -> strike / lunge / cast AI,
+// hit flash, death, boss and mini boss bar support, and caster projectiles.
+// To add a monster: add a type below and a model builder in models-monsters.js or models.js,
+// then place it in world.js.
 
 import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
 import * as world from './world.js';
+import { makeExtraModel, makeHexOrb } from './models-monsters.js';
 
 export const ENEMY_TYPES = {
   slime: {
@@ -20,6 +23,35 @@ export const ENEMY_TYPES = {
     kind: 'bat', name: 'Crypt Bat', hp: 20, speed: 4.1, damage: 6, range: 1.5, radius: 0.48,
     aggro: 13, xp: 16, windup: 0.32, recover: 0.62, cooldown: 0.45, gold: [2, 4], gearChance: 0.18,
     burst: 0x9d5fe0, hover: 1.55, knockScale: 1.15,
+  },
+  // Slow, armoured, hits hard. Long wind-up gives the player time to roll away.
+  brute: {
+    kind: 'brute', name: 'Brass Sentinel', hp: 96, speed: 1.55, damage: 18, range: 2.35, radius: 0.82,
+    aggro: 12.5, xp: 46, windup: 0.92, recover: 1.05, cooldown: 0.95, gold: [6, 11], gearChance: 0.34,
+    burst: 0xf2c14e, hover: 0, knockScale: 0.22, ringRadius: 2.85, ringColor: 0xff5a2a,
+  },
+  // Fast little swarmer: crouches, then leaps at the hero in a straight line.
+  imp: {
+    kind: 'imp', name: 'Cinder Imp', hp: 15, speed: 4.9, damage: 6, range: 1.35, radius: 0.36,
+    aggro: 14, xp: 11, windup: 0.42, recover: 0.55, cooldown: 0.7, gold: [1, 3], gearChance: 0.07,
+    burst: 0xff6a2a, hover: 0, knockScale: 1.25,
+    lunge: { speed: 12.5, time: 0.3, hit: 1.2 }, ringRadius: 1.55, ringColor: 0xffb23a,
+  },
+  // Caster: keeps its distance, winds up, then spits one slow hex orb.
+  caster: {
+    kind: 'caster', name: 'Hex Chanter', hp: 34, speed: 2.35, damage: 11, range: 9.0, radius: 0.5,
+    aggro: 15, xp: 30, windup: 0.68, recover: 0.7, cooldown: 1.9, gold: [3, 7], gearChance: 0.28,
+    burst: 0xff5ce1, hover: 0.22, knockScale: 1.0,
+    keepMin: 5.6, keepMax: 9.5, shot: { speed: 5.2, radius: 0.34, life: 3.2 },
+    ringRadius: 1.3, ringColor: 0xff5ce1,
+  },
+  // Mini boss. Uses the big boss bar, but not the victory flow of the Hollow King.
+  warden: {
+    kind: 'warden', name: 'The Bone Warden', hp: 165, speed: 2.0, damage: 17, range: 2.7, radius: 0.82,
+    aggro: 20, xp: 95, windup: 0.78, recover: 0.92, cooldown: 0.8, gold: [24, 34], gearChance: 0.85,
+    burst: 0x7dffd0, hover: 0, knockScale: 0.12, miniBoss: true, staggerResist: true,
+    lunge: { speed: 9.5, time: 0.42, hit: 1.67 }, lungeWindup: 0.64, lungeEvery: 2,
+    ringRadius: 2.6, ringColor: 0x7dffd0,
   },
   boss: {
     kind: 'boss', name: 'The Hollow King', hp: 190, speed: 2.15, damage: 14, range: 2.45, radius: 0.9,
@@ -60,13 +92,24 @@ export class Enemy {
     this.removeMe = false;
     this.animTime = Math.random() * 6;
     this.phase = index * 1.7 + Math.random() * 0.5;
+    // Each monster owns a flank angle around the hero so a pack fans out.
+    this.slot = (index * 2.399 + 0.7 + Math.random() * 0.35) % (Math.PI * 2);
+    this.allies = null;
+    this.attackMode = 'melee';
+    this.attackCount = 0;
+    this.dashX = 0;
+    this.dashZ = 0;
+    this.dashLeft = 0;
+    this.hitDuringDash = false;
+    this.pendingShot = null;
 
-    this.root = models.makeEnemyModel(this.def.kind);
+    this.root = makeExtraModel(this.def.kind) || models.makeEnemyModel(this.def.kind);
     this.baseScale = this.root.scale.x;
     this.root.position.set(spawn.x, this.baseY, spawn.z);
     this.root.rotation.y = this.facing;
     sceneGroup.add(this.root);
-    this.ring = models.makeWarningRing(this.def.range + 0.3, this.def.boss ? 0xff455f : 0xff8a3a);
+    const ringR = this.def.ringRadius ?? (this.def.range + 0.3);
+    this.ring = models.makeWarningRing(ringR, this.def.ringColor ?? (this.def.boss ? 0xff455f : 0xff8a3a));
     this.ring.material = this.ring.material.clone();
     this.ring.visible = false;
     sceneGroup.add(this.ring);
@@ -87,7 +130,24 @@ export class Enemy {
     this.stateTime = time;
   }
 
+  _windupTime() {
+    const def = this.def;
+    return this.attackMode === 'lunge' ? (def.lungeWindup ?? def.windup) : def.windup;
+  }
+
+  /** True when the next attack should be a lunge. */
+  _wantsLunge() {
+    const def = this.def;
+    if (!def.lunge) return false;
+    return def.lungeEvery ? ((this.attackCount + 1) % def.lungeEvery === 0) : true;
+  }
+
   _startWindup() {
+    const def = this.def;
+    this.attackCount++;
+    if (def.shot) this.attackMode = 'cast';
+    else if (this._wantsLunge()) this.attackMode = 'lunge';
+    else this.attackMode = 'melee';
     this._enter('windup', 0);
     this.ring.visible = true;
     this.ring.scale.setScalar(0.55);
@@ -104,6 +164,88 @@ export class Enemy {
     }
   }
 
+  _startDash() {
+    this.dashX = Math.sin(this.facing);
+    this.dashZ = Math.cos(this.facing);
+    this.dashLeft = this.def.lunge.time;
+    this.hitDuringDash = false;
+    this.ring.visible = false;
+    this._enter('dash', 0);
+  }
+
+  _cast(ctx) {
+    this.ring.visible = false;
+    this._enter('recover', 0);
+    this.recoverTimer = this.def.recover;
+    this.cooldown = this.def.cooldown + Math.random() * 0.4;
+    // The manager spawns the orb after this update, so no main.js hook is needed.
+    this.pendingShot = { dirX: Math.sin(this.facing), dirZ: Math.cos(this.facing) };
+    if (ctx.spawnShot) ctx.spawnShot(this, this.pendingShot.dirX, this.pendingShot.dirZ);
+  }
+
+  /** Move a step and lean away from crowded allies so monsters fan out. */
+  _stepMove(dx, dz) {
+    const allies = this.allies;
+    if (allies) {
+      let sx = 0, sz = 0;
+      for (let i = 0; i < allies.length; i++) {
+        const o = allies[i];
+        if (o === this || o.dead) continue;
+        const ox = this.pos.x - o.pos.x, oz = this.pos.z - o.pos.z;
+        const min = this.radius + o.radius + 0.9;
+        const d2 = ox * ox + oz * oz;
+        if (d2 > 0.0001 && d2 < min * min) {
+          const d = Math.sqrt(d2);
+          const w = (min - d) / min;
+          sx += (ox / d) * w;
+          sz += (oz / d) * w;
+        }
+      }
+      if (sx !== 0 || sz !== 0) {
+        const dl = Math.hypot(dx, dz) || 0.0001;
+        const sl = Math.hypot(sx, sz) || 1;
+        const k = (dl * 1.15) / sl;
+        dx += sx * k;
+        dz += sz * k;
+      }
+    }
+    return world.moveInRoom(this.pos, dx, dz, this.radius, this.room);
+  }
+
+  /** Melee chase: head for the hero from far away, then circle to this monster's own spot. */
+  _moveChase(dt, ctx, dist, nx, nz) {
+    const def = this.def;
+    const speed = def.speed;
+    if (dist > def.aggro * 0.8) return this._stepMove(nx * speed * dt, nz * speed * dt);
+    const standoff = def.lunge ? Math.max(def.range * 0.85, def.lunge.hit + 0.45) : def.range * 0.8;
+    const sx = ctx.playerPos.x + Math.sin(this.slot) * standoff - this.pos.x;
+    const sz = ctx.playerPos.z + Math.cos(this.slot) * standoff - this.pos.z;
+    const tl = Math.hypot(sx, sz);
+    if (tl < 0.3) return true;
+    const k = (speed * Math.min(1, tl / 1.1 + 0.3) * dt) / tl;
+    return this._stepMove(sx * k, sz * k);
+  }
+
+  /** Ranged chase: back away when the hero is close, close in when far, strafe in between. */
+  _chaseRanged(dt, ctx, dist, nx, nz) {
+    const def = this.def;
+    let mx = 0, mz = 0;
+    let sp = def.speed;
+    const side = Math.sin(this.animTime * 0.8 + this.phase) >= 0 ? 1 : -1;
+    if (dist < def.keepMin) {
+      mx = -nx - nz * side * 0.55;
+      mz = -nz + nx * side * 0.55;
+      sp = def.speed * 1.2;
+    } else if (dist > def.keepMax) {
+      mx = nx; mz = nz;
+    } else {
+      mx = -nz * side * 0.6;
+      mz = nx * side * 0.6;
+    }
+    const l = Math.hypot(mx, mz) || 1;
+    return this._stepMove((mx / l) * sp * dt, (mz / l) * sp * dt);
+  }
+
   /** Apply damage. Returns { killed }. Direction is used for knockback. */
   takeDamage(amount, dirX, dirZ, knockback, heavy) {
     if (this.dead) return { killed: false };
@@ -114,9 +256,10 @@ export class Enemy {
     const ks = this.def.knockScale ?? 1;
     this.knockX += dirX * knockback * ks;
     this.knockZ += dirZ * knockback * ks;
-    if (heavy && !this.def.boss) {
-      // Finisher staggers normal monsters and interrupts their wind-up.
+    if (heavy && !this.def.boss && !this.def.staggerResist) {
+      // Finisher staggers normal monsters and interrupts their wind-up or lunge.
       this.ring.visible = false;
+      this.dashLeft = 0;
       this._enter('recover', 0);
       this.recoverTimer = 0.34;
       this.cooldown = Math.max(this.cooldown, 0.35);
@@ -134,11 +277,13 @@ export class Enemy {
     this.deadTime = 0;
     this.knockX = 0;
     this.knockZ = 0;
+    this.dashLeft = 0;
     this.ring.visible = false;
     if (this.flashOn) this._setFlash(false);
   }
 
   update(dt, ctx) {
+    this.allies = ctx.allies || null;
     this.animTime += dt;
     if (this.flash > 0) {
       this.flash -= dt;
@@ -182,32 +327,69 @@ export class Enemy {
         this._enter('idle', 0);
       } else {
         const targetAngle = Math.atan2(nx, nz);
-        this.facing += angDelta(this.facing, targetAngle) * (1 - Math.exp(-7 * dt));
-        const reach = def.range + 0.5;
-        if (dist <= reach && this.cooldown <= 0) {
-          this._startWindup();
-        } else if (dist > def.range * 0.72) {
-          let mvx = nx, mvz = nz;
-          if (this.kind === 'bat') {
-            const side = Math.sin(this.animTime * 2.7 + this.phase) * 0.55;
-            mvx += -nz * side;
-            mvz += nx * side;
+        const turn = def.shot ? 5 : 7;
+        this.facing += angDelta(this.facing, targetAngle) * (1 - Math.exp(-turn * dt));
+        if (def.shot) {
+          const moved = this._chaseRanged(dt, ctx, dist, nx, nz);
+          if (this.cooldown <= 0 && ((dist <= def.range && dist >= 1.2) || (!moved && dist <= def.range + 2))) {
+            this._startWindup();
           }
-          const len = Math.hypot(mvx, mvz) || 1;
-          mvx /= len; mvz /= len;
-          world.moveInRoom(this.pos, mvx * def.speed * dt, mvz * def.speed * dt, this.radius, this.room);
+        } else {
+          const engage = this._wantsLunge()
+            ? def.lunge.speed * def.lunge.time * 0.85 + def.lunge.hit
+            : def.range + 0.5;
+          if (dist <= engage && this.cooldown <= 0) {
+            this._startWindup();
+          } else {
+            const moved = this._moveChase(dt, ctx, dist, nx, nz);
+            // Cornered by props or walls: swing from where it stands.
+            if (!moved && this.cooldown <= 0 && dist <= def.range + 0.9 && !this._wantsLunge()) {
+              this._startWindup();
+            }
+          }
         }
       }
     } else if (this.state === 'windup') {
-      const targetAngle = Math.atan2(nx, nz);
-      this.facing += angDelta(this.facing, targetAngle) * (1 - Math.exp(-2.5 * dt));
+      const wt = this._windupTime();
+      // A lunge locks its aim late in the wind-up, so a side roll always beats it.
+      const locked = this.attackMode === 'lunge' && this.stateTime >= wt * 0.62;
+      if (!locked) {
+        const targetAngle = Math.atan2(nx, nz);
+        const turn = this.attackMode === 'lunge' ? 6 : 2.5;
+        this.facing += angDelta(this.facing, targetAngle) * (1 - Math.exp(-turn * dt));
+      }
       this.stateTime += dt;
-      const p = clamp(this.stateTime / def.windup, 0, 1);
+      const p = clamp(this.stateTime / wt, 0, 1);
       this.ring.scale.setScalar(0.55 + 0.45 * smooth(p));
-      this.ring.material.opacity = 0.45 + 0.3 * Math.sin(p * Math.PI);
-      if (this.stateTime >= def.windup) {
-        const dot = (nx * Math.sin(this.facing)) + (nz * Math.cos(this.facing));
-        this._strike(ctx, dist, nx, nz, dot);
+      this.ring.material.opacity = 0.45 + 0.3 * Math.sin(p * Math.PI) + (this.attackMode === 'lunge' ? 0.12 : 0);
+      if (this.stateTime >= wt) {
+        if (this.attackMode === 'lunge') {
+          this._startDash();
+        } else if (this.attackMode === 'cast') {
+          this._cast(ctx);
+        } else {
+          const dot = (nx * Math.sin(this.facing)) + (nz * Math.cos(this.facing));
+          this._strike(ctx, dist, nx, nz, dot);
+        }
+      }
+    } else if (this.state === 'dash') {
+      const l = def.lunge;
+      const step = l.speed * dt;
+      const moved = world.moveInRoom(this.pos, this.dashX * step, this.dashZ * step, this.radius, this.room);
+      this.stateTime += dt;
+      this.dashLeft -= dt;
+      if (ctx.playing && !ctx.playerDead && !this.hitDuringDash) {
+        const px = playerPos.x - this.pos.x, pz = playerPos.z - this.pos.z;
+        if (px * px + pz * pz <= l.hit * l.hit) {
+          this.hitDuringDash = true;
+          if (ctx.onHitPlayer) ctx.onHitPlayer(def.damage, this, this.pos.x - this.dashX * 0.4, this.pos.z - this.dashZ * 0.4);
+        }
+      }
+      if (!moved || this.dashLeft <= 0 || this.hitDuringDash) {
+        this.ring.visible = false;
+        this._enter('recover', 0);
+        this.recoverTimer = def.recover;
+        this.cooldown = def.cooldown + Math.random() * 0.25;
       }
     } else if (this.state === 'recover') {
       this.stateTime += dt;
@@ -224,9 +406,12 @@ export class Enemy {
   _animate(dt, dist) {
     const u = this.root.userData;
     const t = this.animTime;
-    const wind = this.state === 'windup' ? clamp(this.stateTime / this.def.windup, 0, 1) : 0;
+    const def = this.def;
+    const wt = this._windupTime();
+    const wind = this.state === 'windup' ? clamp(this.stateTime / wt, 0, 1) : 0;
     const recT = this.state === 'recover' ? clamp(this.stateTime / 0.24, 0, 1) : 0;
     const chasing = this.state === 'chase';
+    const dashing = this.state === 'dash';
 
     if (this.kind === 'slime') {
       const body = u.body;
@@ -272,6 +457,139 @@ export class Enemy {
       }
       u.rig.position.y += Math.sin(t * 5 + this.phase) * 0.04;
       this.root.position.y = y;
+    } else if (this.kind === 'imp') {
+      const stride = chasing ? Math.sin(t * 15 + this.phase) : 0;
+      u.rig.position.set(0, chasing ? Math.abs(Math.sin(t * 15 + this.phase)) * 0.1 : Math.sin(t * 3.2 + this.phase) * 0.02, 0);
+      u.rig.rotation.set(chasing ? 0.2 : 0.04, 0, stride * 0.06);
+      u.head.rotation.set(-0.06 + Math.sin(t * 2.6 + this.phase) * 0.05, Math.sin(t * 1.9 + this.phase) * 0.25, 0);
+      u.legs[0].rotation.x = -stride * 0.95;
+      u.legs[1].rotation.x = stride * 0.95;
+      u.armL.rotation.set(-0.5 - stride * 0.5, 0, 0.35);
+      u.armR.rotation.set(-0.5 + stride * 0.5, 0, -0.35);
+      u.tail.rotation.y = Math.sin(t * (chasing ? 9 : 3.4) + this.phase) * 0.5;
+      u.tail.rotation.x = 0.1 + 0.3 * wind;
+      if (this.state === 'windup') {
+        const e = smooth(wind);
+        u.rig.position.y = -0.14 * e;
+        u.rig.rotation.x = -0.32 * e;
+        u.rig.rotation.z = 0;
+        u.legs[0].rotation.x = 0.85 * e;
+        u.legs[1].rotation.x = -0.85 * e;
+        u.armL.rotation.x = 0.5 * e; u.armR.rotation.x = 0.5 * e;
+        u.head.rotation.x = -0.25 * e;
+        u.tail.rotation.x = 0.1 + 0.9 * e;
+      } else if (dashing) {
+        u.rig.position.y = 0.1;
+        u.rig.rotation.x = 0.8;
+        u.rig.rotation.z = 0;
+        u.legs[0].rotation.x = 1.0; u.legs[1].rotation.x = 0.75;
+        u.armL.rotation.x = -1.5; u.armR.rotation.x = -1.5;
+        u.head.rotation.x = -0.35;
+        u.tail.rotation.x = -0.15;
+      } else if (this.state === 'recover') {
+        const e = smooth(recT);
+        u.rig.rotation.x = 0.8 * (1 - e);
+        u.rig.position.y = 0.06 * (1 - e);
+        u.armL.rotation.x = -1.5 + 1.0 * e; u.armR.rotation.x = -1.5 + 1.0 * e;
+        u.legs[0].rotation.x = 0.8 * (1 - e); u.legs[1].rotation.x = 0.6 * (1 - e);
+      }
+      this.root.position.y = 0;
+    } else if (this.kind === 'caster') {
+      let y = this.baseY + Math.sin(t * 2.1 + this.phase) * 0.09;
+      u.rig.position.set(0, 0, 0);
+      u.rig.rotation.set(chasing ? 0.07 : 0, 0, Math.sin(t * 1.5 + this.phase) * 0.045);
+      u.head.rotation.set(Math.sin(t * 1.8 + this.phase) * 0.06, Math.sin(t * 1.1 + this.phase) * 0.12, 0);
+      let raise = 0;
+      let thrust = 0;
+      if (this.state === 'windup') { raise = smooth(wind); y += 0.26 * raise; }
+      else if (this.state === 'recover') { thrust = 1 - smooth(recT); }
+      const armX = -0.55 - 1.45 * raise - 0.65 * thrust;
+      u.armL.rotation.set(armX, 0, 0.6 - 0.45 * raise);
+      u.armR.rotation.set(armX, 0, -0.6 + 0.45 * raise);
+      let orbS = 1;
+      if (this.state === 'windup') orbS = 1 + 0.75 * raise + Math.sin(t * 22) * 0.05;
+      else if (this.state === 'recover') orbS = 0.55 + 0.45 * smooth(recT);
+      u.orb.scale.setScalar(Math.max(0.25, orbS));
+      u.orb.position.set(0, 1.18 + 0.3 * raise + Math.sin(t * 4.2) * 0.04, 0.5 + 0.26 * raise + 0.3 * thrust);
+      u.orb.rotation.y = t * 2.4;
+      u.orb.rotation.x = t * 1.3;
+      for (let i = 0; i < u.motes.length; i++) {
+        const m = u.motes[i];
+        const a = t * (1.2 + i * 0.35) + m.userData.phase;
+        m.position.set(Math.cos(a) * m.userData.radius, m.userData.baseY + Math.sin(a * 1.7) * 0.16, Math.sin(a) * m.userData.radius);
+      }
+      this.root.position.y = y;
+    } else if (this.kind === 'brute' || this.kind === 'warden') {
+      // Heavy walkers: brute slam and warden slam / lunge share one rig.
+      const isBrute = this.kind === 'brute';
+      const rate = isBrute ? 4.8 : 6.4;
+      const stride = chasing ? Math.sin(t * rate + this.phase) : 0;
+      const bounce = chasing ? Math.abs(Math.sin(t * rate + this.phase)) * (isBrute ? 0.07 : 0.06) : 0;
+      u.rig.position.set(0, bounce, 0);
+      u.rig.rotation.set(0, 0, stride * (isBrute ? 0.045 : 0.035));
+      u.torso.rotation.set(0.06 + (chasing ? 0.07 : 0), -stride * 0.1, 0);
+      u.head.rotation.set(0.03, Math.sin(t * 1.5 + this.phase) * 0.14, 0);
+      u.legs[0].rotation.x = -stride * 0.55;
+      u.legs[1].rotation.x = stride * 0.55;
+      u.armL.rotation.set(-0.16 + stride * 0.24, 0, 0.16);
+      u.armR.rotation.set(-0.42 - stride * 0.24, 0, -0.14);
+      const weapon = u.weapon || null;
+      if (weapon) weapon.rotation.set(0.36, 0, 0);
+      if (u.cape) u.cape.rotation.x = 0.14 + 0.08 * Math.sin(t * 2.2 + this.phase) + 0.2 * (chasing ? 1 : 0) + 0.3 * wind;
+      const lungeWind = this.state === 'windup' && this.attackMode === 'lunge' ? wind : 0;
+      const slamWind = this.state === 'windup' && this.attackMode !== 'lunge' ? wind : 0;
+
+      if (slamWind > 0) {
+        const e = smooth(slamWind);
+        u.rig.position.y = 0.08 * e;
+        u.torso.rotation.x = 0.06 - 0.26 * e;
+        u.armL.rotation.x = -0.16 - 1.5 * e;
+        u.armR.rotation.x = -0.42 - 2.2 * e;
+        u.armL.rotation.z = 0.16 + 0.1 * e;
+        u.armR.rotation.z = -0.14 - 0.12 * e;
+        if (weapon) weapon.rotation.x = 0.36 + 0.72 * e;
+        u.head.rotation.x = -0.12 * e;
+        u.legs[0].rotation.x = 0.22 * e;
+        u.legs[1].rotation.x = -0.22 * e;
+        if (u.core) {
+          const cs = 1 + 0.45 * e + Math.sin(t * 24) * 0.08;
+          u.core.scale.set(cs, cs * 1.2, 0.55 + 0.2 * e);
+        }
+      } else if (lungeWind > 0) {
+        const e = smooth(lungeWind);
+        u.rig.position.y = -0.14 * e;
+        u.torso.rotation.x = 0.06 + 0.34 * e;
+        u.legs[0].rotation.x = 0.55 * e;
+        u.legs[1].rotation.x = -0.55 * e;
+        u.armL.rotation.x = -0.16 - 0.95 * e;
+        u.armL.rotation.z = 0.16 + 0.15 * e;
+        u.armR.rotation.x = -0.42 + 0.85 * e;
+        if (weapon) weapon.rotation.x = 0.36 - 0.75 * e;
+        u.head.rotation.x = 0.08 * e;
+        if (u.core) u.core.scale.set(1, 1.2, 0.55);
+      } else if (dashing) {
+        u.rig.position.y = 0.1;
+        u.rig.rotation.x = 0.34;
+        u.torso.rotation.x = 0.2;
+        u.legs[0].rotation.x = 0.9;
+        u.legs[1].rotation.x = -0.5;
+        u.armL.rotation.x = -1.2;
+        u.armR.rotation.x = -0.95;
+        if (weapon) weapon.rotation.x = 0.95;
+        if (u.core) u.core.scale.set(1, 1.2, 0.55);
+      } else if (this.state === 'recover') {
+        const e = smooth(recT);
+        u.armR.rotation.x = -1.25 + 0.83 * e;
+        u.armL.rotation.x = -0.8 + 0.64 * e;
+        if (weapon) weapon.rotation.x = 0.95 - 0.59 * e;
+        u.torso.rotation.x = 0.06 + 0.2 * (1 - e);
+        u.legs[0].rotation.x = 0.22 * (1 - e);
+        u.legs[1].rotation.x = -0.22 * (1 - e);
+        if (u.core) u.core.scale.set(1, 1.2, 0.55);
+      } else if (u.core) {
+        u.core.scale.set(1, 1.2, 0.55);
+      }
+      this.root.position.y = 0;
     } else {
       // Skeleton and boss share the same joint rig.
       const legs = u.legs;
@@ -322,6 +640,7 @@ export class EnemyManager {
     this.group.name = 'enemies';
     scene.add(this.group);
     this.enemies = [];
+    this.shots = [];
     this.roomDef = null;
   }
 
@@ -332,6 +651,8 @@ export class EnemyManager {
       e.ring.material.dispose();
     }
     this.enemies.length = 0;
+    for (const s of this.shots) this.group.remove(s.root);
+    this.shots.length = 0;
   }
 
   /** Spawn the enemies listed in a room definition. Skips a defeated boss. */
@@ -351,9 +672,15 @@ export class EnemyManager {
     return n;
   }
 
+  /** The main boss if present, otherwise a living mini boss (for the boss bar). */
   getBoss() {
-    for (const e of this.enemies) if (!e.dead && e.def.boss) return e;
-    return null;
+    let mini = null;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      if (e.def.boss) return e;
+      if (e.def.miniBoss && !mini) mini = e;
+    }
+    return mini;
   }
 
   findNearest(pos, maxDist) {
@@ -368,8 +695,71 @@ export class EnemyManager {
     return best;
   }
 
+  /** Called by a caster at the end of its wind-up. */
+  spawnShot(enemy, dirX, dirZ) {
+    const cfg = enemy.def.shot;
+    if (!cfg) return;
+    const root = makeHexOrb(cfg.radius);
+    const sx = enemy.pos.x + dirX * 0.65;
+    const sz = enemy.pos.z + dirZ * 0.65;
+    const sy = 1.15;
+    root.position.set(sx, sy, sz);
+    this.group.add(root);
+    this.shots.push({
+      root, x: sx, z: sz, y: sy,
+      vx: dirX * cfg.speed, vz: dirZ * cfg.speed,
+      life: cfg.life, radius: cfg.radius, damage: enemy.def.damage,
+      owner: enemy, room: enemy.room, age: 0, spin: Math.random() * 6,
+    });
+  }
+
+  _updateShots(dt, ctx) {
+    if (this.shots.length === 0) return;
+    const colliders = world.getActiveColliders();
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i];
+      s.age += dt;
+      s.life -= dt;
+      s.x += s.vx * dt;
+      s.z += s.vz * dt;
+      s.root.position.set(s.x, s.y + Math.sin(s.age * 7 + s.spin) * 0.08, s.z);
+      s.root.rotation.y = s.age * 5 + s.spin;
+      let dead = s.life <= 0;
+      const r = s.room;
+      if (s.x < r.x1 + 0.3 || s.x > r.x2 - 0.3 || s.z < r.z1 + 0.3 || s.z > r.z2 - 0.3) dead = true;
+      if (!dead) {
+        for (let c = 0; c < colliders.length; c++) {
+          const col = colliders[c];
+          if (col.active === false) continue;
+          const dx = s.x - col.x, dz = s.z - col.z;
+          const rr = col.r + s.radius * 0.5;
+          if (dx * dx + dz * dz < rr * rr) { dead = true; break; }
+        }
+      }
+      if (!dead && ctx.playing && !ctx.playerDead) {
+        const dx = ctx.playerPos.x - s.x, dz = ctx.playerPos.z - s.z;
+        const rr = 0.5 + s.radius * 0.55;
+        if (dx * dx + dz * dz < rr * rr) {
+          dead = true;
+          if (ctx.onHitPlayer) ctx.onHitPlayer(s.damage, s.owner, s.x - s.vx * 0.08, s.z - s.vz * 0.08);
+        }
+      }
+      if (dead) {
+        this.group.remove(s.root);
+        this.shots.splice(i, 1);
+      }
+    }
+  }
+
   update(dt, ctx) {
-    for (const e of this.enemies) e.update(dt, ctx);
+    ctx.allies = this.enemies;
+    for (const e of this.enemies) {
+      e.update(dt, ctx);
+      if (e.pendingShot) {
+        if (!ctx.spawnShot) this.spawnShot(e, e.pendingShot.dirX, e.pendingShot.dirZ);
+        e.pendingShot = null;
+      }
+    }
 
     // Keep bodies from stacking on each other.
     for (let i = 0; i < this.enemies.length; i++) {
@@ -389,6 +779,8 @@ export class EnemyManager {
         }
       }
     }
+
+    this._updateShots(dt, ctx);
 
     this.enemies = this.enemies.filter((e) => {
       if (!e.removeMe) return true;
