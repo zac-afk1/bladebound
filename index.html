@@ -11,6 +11,7 @@
   <title>Bladebound — Emberdeep</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./css/style.css">
+  <link rel="stylesheet" href="./css/char-window.css">
   <!-- Import map for the GLB pipeline (js/glb.js). The game's own relative imports are unchanged. -->
   <script type="importmap">
     {
@@ -169,29 +170,40 @@
       <span class="title-corner">Chapter I · The Hollow King</span>
     </section>
 
-    <!-- ================= SATCHEL ================= -->
-    <div id="bag-screen" class="modal-layer is-hidden" role="dialog" aria-modal="true" aria-labelledby="bag-title" aria-hidden="true">
-      <div class="scrim" data-close="bag"></div>
-      <aside class="satchel">
-        <header class="satchel-head">
-          <div>
-            <span class="eyebrow">Inventory</span>
-            <h2 id="bag-title">Satchel</h2>
+    <!-- ================= CHARACTER + INVENTORY ================= -->
+    <div id="char-window" class="cw-layer is-hidden" role="dialog" aria-modal="true" aria-labelledby="cw-title" aria-hidden="true">
+      <div class="cw-scrim" aria-hidden="true"></div>
+      <section class="cw-frame">
+        <header class="cw-bar">
+          <div class="cw-ident">
+            <span class="cw-kicker">Hero</span>
+            <h2 id="cw-title" class="cw-title">The Wanderer</h2>
+            <p class="cw-sub"><span id="cw-class" class="cw-class-name">Warrior</span><span class="cw-dot" aria-hidden="true">·</span><span id="cw-level" class="cw-level">Level 1</span></p>
           </div>
-          <button id="bag-close" type="button" class="icon-btn" aria-label="Close satchel">
-            <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
-          </button>
+          <div class="cw-gold" aria-label="Gold">
+            <svg class="icon" aria-hidden="true"><use href="#i-coin"></use></svg>
+            <span id="cw-gold">0</span><small>gold</small>
+          </div>
+          <div class="cw-actions">
+            <button id="cw-close" type="button" class="icon-btn cw-close" aria-label="Close character and inventory">
+              <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+            </button>
+          </div>
         </header>
-        <section class="satchel-section">
-          <h3>Equipped</h3>
-          <div id="equipped-list" class="equipped-list"></div>
-        </section>
-        <section class="satchel-section satchel-bag">
-          <h3>Bag <span id="bag-panel-count" class="bag-panel-count">0 / 8</span></h3>
-          <div id="bag-list" class="bag-list"></div>
-          <p class="satchel-tip">Tap an item to equip it. Better gear equips automatically when you pick it up.</p>
-        </section>
-      </aside>
+        <div class="cw-tabs" role="tablist" aria-label="Character and inventory">
+          <button id="cw-tab-char" type="button" class="cw-tab" role="tab" aria-selected="true" aria-controls="cw-panel-char" data-cw-tab="char">Character</button>
+          <button id="cw-tab-inv" type="button" class="cw-tab is-active" role="tab" aria-selected="false" aria-controls="cw-panel-inv" data-cw-tab="inventory" tabindex="-1">Inventory <span id="cw-bag-count" class="cw-tab-count">0 / 8</span></button>
+        </div>
+        <div class="cw-body">
+          <section id="cw-panel-char" class="cw-panel cw-panel-char" role="tabpanel" aria-labelledby="cw-tab-char" hidden>
+            <div id="cw-sheet-mount" class="cw-sheet-mount"></div>
+          </section>
+          <section id="cw-panel-inv" class="cw-panel cw-panel-inv" role="tabpanel" aria-labelledby="cw-tab-inv">
+            <div id="cw-worn" class="cw-worn" aria-label="Worn gear"></div>
+            <div id="cw-inv-mount" class="cw-inv-mount"></div>
+          </section>
+        </div>
+      </section>
     </div>
 
     <!-- ================= PAUSE ================= -->
@@ -202,6 +214,7 @@
         <p id="pause-summary" class="overlay-sub">Level 1 · 0 gold</p>
         <div class="overlay-actions">
           <button id="btn-resume" type="button" class="btn btn-primary btn-big">Resume</button>
+          <button id="btn-pause-bag" type="button" class="btn btn-ghost">Character &amp; Inventory</button>
           <button id="btn-start-over" type="button" class="btn btn-danger-ghost">Start Over</button>
         </div>
         <p class="overlay-fine">Your run saves automatically at each room and whenever you find loot.</p>
