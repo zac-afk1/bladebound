@@ -3,6 +3,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
+import { RoomArt } from './rooms-models.js';
 
 export const WALL_HEIGHT = 3.8;
 export const LOW_WALL_HEIGHT = 1.08;
@@ -165,6 +166,7 @@ const WALK_RECTS = [...ROOMS, ...CORRIDORS];
 let scene = null;
 let staticGroup = null;
 let propGroup = null;
+let art = null;
 let activeColliders = [];
 let breakables = [];
 let chestState = null;
@@ -218,57 +220,11 @@ function addWall(group, a, b, fixed, horizontal, low) {
   group.add(wall);
 }
 
-function buildRoomWalls(room) {
-  for (const side of ['N', 'S', 'W', 'E']) {
-    const horizontal = side === 'N' || side === 'S';
-    const low = side === 'S';
-    const start = horizontal ? room.x1 : room.z1;
-    const end = horizontal ? room.x2 : room.z2;
-    const fixed = side === 'N' ? room.z1 : side === 'S' ? room.z2 : side === 'W' ? room.x1 : room.x2;
-    const gaps = openingsFor(room, side);
-    let cursor = start;
-    for (const [a, b] of gaps) {
-      addWall(staticGroup, cursor, a, fixed, horizontal, low);
-      if (!low) {
-        const frame = models.makeDoorFrame(b - a, 3.25);
-        if (horizontal) frame.position.set((a + b) / 2, 0, fixed);
-        else { frame.position.set(fixed, 0, (a + b) / 2); frame.rotation.y = Math.PI / 2; }
-        staticGroup.add(frame);
-      }
-      cursor = b;
-    }
-    addWall(staticGroup, cursor, end, fixed, horizontal, low);
-  }
-}
-
-function buildCorridor(corridor, index) {
-  const w = corridor.x2 - corridor.x1;
-  const d = corridor.z2 - corridor.z1;
-  const cx = (corridor.x1 + corridor.x2) / 2;
-  const cz = (corridor.z1 + corridor.z2) / 2;
-  const floor = models.makeFloor(w, d, FLOOR_CORRIDOR, 50 + index);
-  floor.position.set(cx, 0.02, cz);
-  staticGroup.add(floor);
-  const horizontal = w >= d;
-  if (horizontal) {
-    addWall(staticGroup, corridor.x1, corridor.x2, corridor.z1, true, false);
-    addWall(staticGroup, corridor.x1, corridor.x2, corridor.z2, true, true);
-  } else {
-    addWall(staticGroup, corridor.z1, corridor.z2, corridor.x1, false, false);
-    addWall(staticGroup, corridor.z1, corridor.z2, corridor.x2, false, false);
-  }
-  // A standing brazier at the side gives the passage some warmth.
-  const torch = models.makeTorch();
-  if (horizontal) torch.position.set(cx, 0, corridor.z1 + 0.42);
-  else torch.position.set(corridor.x1 + 0.42, 0, cz);
-  staticGroup.add(torch);
-  if (torch.userData.flame) staticFlames.push({ flame: torch.userData.flame, phase: index * 1.7 });
-}
-
 /** Build all rooms, corridors, walls and floors. Call once after the scene exists. */
 export function initWorld(sceneArg) {
   if (staticGroup) scene.remove(staticGroup);
   if (propGroup) scene.remove(propGroup);
+  if (art) art.clearRoom();
   scene = sceneArg;
   staticGroup = new THREE.Group();
   staticGroup.name = 'dungeon-static';
@@ -286,15 +242,8 @@ export function initWorld(sceneArg) {
   outer.position.set(14, -0.08, -3);
   staticGroup.add(outer);
 
-  for (const room of ROOMS) {
-    const w = room.x2 - room.x1;
-    const d = room.z2 - room.z1;
-    const floor = models.makeFloor(w, d, room.palette, room.seed);
-    floor.position.set((room.x1 + room.x2) / 2, 0.02, (room.z1 + room.z2) / 2);
-    staticGroup.add(floor);
-    buildRoomWalls(room);
-  }
-  CORRIDORS.forEach(buildCorridor);
+  // Rooms and corridors are built per room by loadRoom() from the asset kit (js/rooms-models.js).
+  art = new RoomArt(scene, ROOMS, CORRIDORS);
   initialized = true;
 }
 
@@ -306,10 +255,14 @@ function applyChestVisuals(state) {
   if (!state) return;
   const ud = state.root.userData;
   const open = state.lidT > 0.05;
-  ud.glow.visible = open;
-  ud.coins.visible = open;
+  if (ud.glow) ud.glow.visible = open;
+  if (ud.coins) ud.coins.visible = open;
   const eased = 1 - Math.pow(1 - state.lidT, 3);
-  ud.lid.rotation.x = -1.95 * eased;
+  if (ud.lid) {
+    const closed = ud.lidClosed || 0;
+    const swing = ud.lidSwing ?? -1.95;
+    ud.lid.rotation.x = closed + swing * eased;
+  }
 }
 
 function updateChestState() {
@@ -340,17 +293,19 @@ export function loadRoom(n) {
   dynamicFlames = [];
   flickerLights = [];
   chestState = null;
+  art.showRoom(def);
 
   for (const p of def.pillars || []) {
-    const root = models.makePillar(!!p.broken);
+    const broken = !!p.broken;
+    const root = art.prop('pillar', { broken, seed: def.id + p.x });
     root.position.set(p.x, 0, p.z);
     root.rotation.y = (p.x * 1.37 + p.z * 0.73) % 1.2;
     propGroup.add(root);
-    activeColliders.push(makeCollider(p.x, p.z, p.broken ? 0.82 : 0.74, 'pillar'));
+    activeColliders.push(makeCollider(p.x, p.z, broken ? 0.82 : 0.74, 'pillar'));
   }
 
   for (const t of def.torches || []) {
-    const root = models.makeTorch();
+    const root = art.prop('torch');
     root.position.set(t.x, 0, t.z);
     const light = new THREE.PointLight(0xff8a3c, 16, 9.5, 2);
     light.position.y = 2.35;
@@ -358,25 +313,21 @@ export function loadRoom(n) {
     propGroup.add(root);
     activeColliders.push(makeCollider(t.x, t.z, 0.42, 'torch'));
     const phase = Math.random() * 6.28;
-    dynamicFlames.push({ flame: root.userData.flame, phase });
+    if (root.userData.flame) dynamicFlames.push({ flame: root.userData.flame, phase });
     flickerLights.push({ light, base: 16, phase });
   }
 
-  for (const b of def.banners || []) {
-    const root = models.makeBanner(b.color, b.trim ?? models.COLORS.gold);
-    root.position.set(b.x, 3.42, b.z);
-    propGroup.add(root);
-  }
-
   for (const c of def.crystals || []) {
-    const root = models.makeCrystalCluster(c.scale || 1, c.color ?? 0xb062ff);
+    const idx = (def.crystals || []).indexOf(c);
+    const root = art.prop('crystal', { scale: c.scale || 1, color: c.color ?? 0xb062ff, pick: def.id + idx });
     root.position.set(c.x, 0, c.z);
+    root.rotation.y = 0.4 + idx * 1.1;
     propGroup.add(root);
     activeColliders.push(makeCollider(c.x, c.z, root.userData.colliderRadius || 0.8 * (c.scale || 1), 'crystal'));
   }
 
   if (def.forge) {
-    const root = models.makeForge();
+    const root = art.prop('forge');
     root.position.set(def.forge.x, 0, def.forge.z);
     root.rotation.y = def.forge.rot || 0;
     const light = new THREE.PointLight(0xff7a2a, 24, 12, 2);
@@ -387,14 +338,8 @@ export function loadRoom(n) {
     flickerLights.push({ light, base: 24, phase: 1.9 });
   }
 
-  for (const r of def.rubble || []) {
-    const root = models.makeRubble(r.seed || 1);
-    root.position.set(r.x, 0, r.z);
-    propGroup.add(root);
-  }
-
   const addBreakable = (entry, kind) => {
-    const root = kind === 'crate' ? models.makeCrate() : models.makeBarrel();
+    const root = art.prop(kind);
     root.position.set(entry.x, 0, entry.z);
     root.rotation.y = ((entry.x * 0.7 + entry.z * 1.3) % 0.6) - 0.3;
     propGroup.add(root);
@@ -409,7 +354,7 @@ export function loadRoom(n) {
   for (const b of def.barrels || []) addBreakable(b, 'barrel');
 
   if (def.chest) {
-    const root = models.makeChest();
+    const root = art.prop('chest');
     root.position.set(def.chest.x, 0, def.chest.z);
     root.rotation.y = def.chest.rot || 0;
     propGroup.add(root);
@@ -422,6 +367,10 @@ export function loadRoom(n) {
   }
 
   return def;
+}
+
+export function getArtInfo() {
+  return art ? art.info() : null;
 }
 
 export function getRoom(n) { return ROOMS[resolveRoom(n)]; }
@@ -527,7 +476,7 @@ export function moveCircle(pos, dx, dz, radius, colliders = activeColliders) {
   const ox = pos.x, oz = pos.z;
   if (dx === 0 && dz === 0) return false;
   const nx = ox + dx, nz = oz + dz;
-  if (canStand(nx, nz, radius, colliders)) { pos.x = nx; pos.z = nz; return true; }
+  if (canStand(nx, nz, radius, colliders)) { pos.x = nx; pos.z = oz; pos.z = nz; return true; }
   if (Math.abs(dx) > 0.0001 && canStand(nx, oz, radius, colliders)) { pos.x = nx; return true; }
   if (Math.abs(dz) > 0.0001 && canStand(ox, nz, radius, colliders)) { pos.z = nz; return true; }
   return false;
