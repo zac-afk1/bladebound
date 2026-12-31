@@ -1,0 +1,32 @@
+name: Import Bladebound site
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/import-site.yml'
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch site bundle
+        run: |
+          set -euo pipefail
+          UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+          curl -fsS --retry 3 -A "$UA" -c /tmp/tf.jar -o /tmp/page.html 'https://tmpfiles.org/wJe0AqnG9m5R/site.tgz'
+          DL=$(grep -oE 'https://tmpfiles.org/dl/[^"'"'"' <>]+' /tmp/page.html | head -1)
+          test -n "$DL"
+          curl -fsS --retry 3 -A "$UA" -b /tmp/tf.jar -o /tmp/site.tgz "$DL"
+          echo 'c96445f9afcd71da23736430ae95b07930860fb6d91485784310855d04393f2a  /tmp/site.tgz' | sha256sum -c -
+          tar -xzf /tmp/site.tgz -C .
+          rm -rf .github
+          ls -la
+      - name: Commit site files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Build Bladebound: 3D dungeon hack and slash"
+          git push
