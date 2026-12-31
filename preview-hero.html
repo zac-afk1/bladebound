@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070a12">
+  <title>Bladebound — Hero preview widget</title>
+  <link rel="icon" href="data:,">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+      background:
+        radial-gradient(ellipse 72% 50% at 50% 0%, rgba(242, 191, 91, 0.08), transparent 70%),
+        radial-gradient(ellipse 86% 60% at 50% 100%, rgba(20, 28, 52, 0.85), transparent 72%),
+        #070a12;
+      color: #f4efe4;
+      font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      -webkit-text-size-adjust: 100%;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .sheet-demo {
+      --stage-w: 322px;
+      width: min(100%, 420px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .sheet-head { text-align: center; }
+    .sheet-kicker {
+      margin: 0 0 4px;
+      font-size: 11px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: #f2bf5b;
+      opacity: 0.85;
+    }
+    h1 {
+      margin: 0;
+      font: 700 26px/1.1 "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+      letter-spacing: 0.04em;
+      color: #ffe3a3;
+      text-shadow: 0 2px 14px rgba(242, 191, 91, 0.25);
+    }
+
+    /* Carved iron and stone frame with thin bronze-gold trim and torch glow. */
+    .sheet-frame {
+      position: relative;
+      width: min(100%, calc(var(--stage-w) + 20px));
+      padding: 9px;
+      border-radius: 20px;
+      background:
+        repeating-linear-gradient(118deg, rgba(255, 255, 255, 0.022) 0 2px, transparent 2px 7px),
+        radial-gradient(ellipse 72% 54% at 54% 30%, rgba(242, 191, 91, 0.14), transparent 70%),
+        radial-gradient(ellipse 60% 50% at 28% 72%, rgba(86, 119, 200, 0.13), transparent 72%),
+        linear-gradient(180deg, #1b1f30 0%, #111524 46%, #090b14 100%);
+      border: 1px solid rgba(242, 191, 91, 0.45);
+      box-shadow:
+        inset 0 0 0 1px rgba(6, 8, 15, 0.9),
+        inset 0 0 0 4px rgba(242, 191, 91, 0.07),
+        inset 0 0 44px rgba(0, 0, 0, 0.75),
+        0 20px 44px rgba(0, 0, 0, 0.55);
+    }
+    .sheet-frame::after {
+      content: "";
+      position: absolute;
+      inset: 9px;
+      border-radius: 12px;
+      pointer-events: none;
+      box-shadow:
+        inset 0 0 0 1px rgba(242, 191, 91, 0.18),
+        inset 0 0 24px rgba(0, 0, 0, 0.5);
+    }
+    .hero-stage {
+      position: relative;
+      width: var(--stage-w);
+      max-width: 100%;
+      aspect-ratio: 220 / 260;
+      margin: 0 auto;
+    }
+
+    .sheet-hint {
+      margin: -2px 0 0;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      color: #a6adbd;
+      text-align: center;
+    }
+
+    .class-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
+      width: min(100%, calc(var(--stage-w) + 20px));
+    }
+    .class-row button {
+      min-height: 40px;
+      padding: 8px 4px;
+      border-radius: 11px;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #e9e3d6;
+      cursor: pointer;
+      touch-action: manipulation;
+      background: linear-gradient(180deg, #232840 0%, #161a2b 100%);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 3px 8px rgba(0, 0, 0, 0.4);
+      transition: transform 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .class-row button:hover { border-color: var(--accent, #f2bf5b); }
+    .class-row button:active { transform: translateY(1px); }
+    .class-row button.is-on {
+      color: #1a1408;
+      background: linear-gradient(180deg, #ffe3a3 0%, var(--accent, #f2bf5b) 55%, #c8923a 100%);
+      border-color: #ffe3a3;
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 0 18px rgba(242, 191, 91, 0.35);
+    }
+    .class-row button:focus-visible { outline: 2px solid #ffe3a3; outline-offset: 2px; }
+
+    /* Phone: the hero box is about 220 x 260, like the real character sheet. */
+    @media (max-width: 520px) {
+      body { padding: 14px 12px calc(14px + env(safe-area-inset-bottom, 0px)); }
+      h1 { font-size: 22px; }
+      .sheet-demo { --stage-w: 224px; gap: 10px; }
+      .sheet-frame { padding: 8px; border-radius: 18px; }
+      .sheet-frame::after { inset: 8px; border-radius: 11px; }
+      .class-row { gap: 6px; }
+      .class-row button { min-height: 38px; font-size: 11.5px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./js/vendor/three.module.js",
+        "three/addons/": "./js/vendor/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main class="sheet-demo">
+    <header class="sheet-head">
+      <p class="sheet-kicker">Bladebound · Character sheet</p>
+      <h1>Hero Preview</h1>
+    </header>
+
+    <section class="sheet-frame" aria-label="Hero preview panel">
+      <div id="hero-stage" class="hero-stage"></div>
+    </section>
+
+    <p class="sheet-hint">Drag to turn &middot; Tap to swing</p>
+
+    <nav class="class-row" aria-label="Hero class">
+      <button type="button" data-class="warrior" class="is-on" style="--accent:#f2bf5b">Warrior</button>
+      <button type="button" data-class="rogue" style="--accent:#7fe0a5">Rogue</button>
+      <button type="button" data-class="mage" style="--accent:#8fa8ff">Mage</button>
+      <button type="button" data-class="cleric" style="--accent:#ffe08a">Cleric</button>
+    </nav>
+  </main>
+
+  <script type="module">
+    import { mountHeroPreview } from './js/hero-preview.js';
+
+    const VALID = ['warrior', 'rogue', 'mage', 'cleric'];
+    const params = new URLSearchParams(location.search);
+    const start = VALID.includes(params.get('class')) ? params.get('class') : 'warrior';
+
+    const stage = document.getElementById('hero-stage');
+    const view = mountHeroPreview(stage, { classId: start });
+    window.heroPreview = view; // handy for the console and tests
+
+    const buttons = Array.from(document.querySelectorAll('.class-row [data-class]'));
+    function mark(id) {
+      for (const b of buttons) b.classList.toggle('is-on', b.dataset.class === id);
+    }
+    mark(start);
+    for (const b of buttons) {
+      b.addEventListener('click', () => {
+        view.setClass(b.dataset.class);
+        mark(b.dataset.class);
+      });
+    }
+  </script>
+</body>
+</html>
