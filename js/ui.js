@@ -1,9 +1,9 @@
 // Bladebound UI: DOM screen switches, HUD updates, the bag + character screen, toasts and floating numbers.
 // This file never touches combat rules; main.js passes state and callbacks in.
-// Gear rules (slots, compare, salvage, save bridge) live in inventory.js and loot.js.
+// Gear rules (slots, compare, salvage) live in inventory.js and loot.js.
 
 import { gearStats, statText, slotDef, SLOTS, SLOT_DEFS, RARITIES, rarityMeta, compareGear, salvageValue } from './loot.js';
-import { MAX_BAG, ensureState, invFp, readInventory, restoreInventory, writeInventory, salvageFromBag, equipFromBag } from './inventory.js';
+import { MAX_BAG, ensureState, salvageFromBag, equipFromBag } from './inventory.js';
 import { xpNeeded } from './player.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -152,7 +152,6 @@ export class UI {
     this._state = null;
     this._player = null;
     this._invState = null;
-    this._invFp = null;
     this._detail = null;
     this._tab = 'bag';
 
@@ -308,36 +307,18 @@ export class UI {
     return !this.screens.bag.classList.contains('is-hidden');
   }
 
-  /** Sync the state, mirror it for reload, then redraw the bag and hero panels. */
+  /** Normalise gear, then redraw the bag and hero panels. */
   renderBag(player, state) {
     if (player) this._player = player;
-    if (state) this._state = state;
     if (state) {
+      this._state = state;
       ensureState(state);
-      this._syncInventory(state, player, false);
     }
     this._renderTabs();
     this._renderSlots();
     this._renderList();
     this._renderDetail();
     this._renderHero();
-  }
-
-  _syncInventory(state, player, hydrate) {
-    if (!state) return;
-    if (hydrate) {
-      const record = readInventory();
-      if (record && restoreInventory(state, record)) {
-        ensureState(state);
-        if (player && player.recalcStats) player.recalcStats(true);
-      }
-      this._invFp = null;
-    }
-    const fp = invFp(state);
-    if (fp !== this._invFp) {
-      this._invFp = fp;
-      writeInventory(state);
-    }
   }
 
   _setTab(tab) {
@@ -562,7 +543,6 @@ export class UI {
     const res = salvageFromBag(state, index);
     if (!res) return;
     this._detail = null;
-    this._syncInventory(state, null, false);
     this.renderBag(this._player, state);
     if (this._player) this.updateHud(state, this._player);
     const meta = rarityMeta(res.gear.rarity);
@@ -629,10 +609,8 @@ export class UI {
   /** Call every frame; only changed values touch the DOM. */
   updateHud(state, player) {
     this._player = player;
-    const fresh = state !== this._invState;
-    if (fresh) this._invState = state;
+    this._invState = state;
     ensureState(state);
-    this._syncInventory(state, player, fresh);
 
     const hp = Math.max(0, Math.round(player.hp));
     const maxHp = Math.max(1, Math.round(player.maxHp));
