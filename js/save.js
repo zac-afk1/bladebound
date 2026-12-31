@@ -1,11 +1,12 @@
 // Bladebound save handling: versioned localStorage saves with three slots, a settings object
 // and an automatic v1 -> v2 migration. Every read is guarded; nothing here throws.
 
-import { ROOM_COUNT } from './world.js';
 // Gear shape, worn slots and comparison come from js/loot.js so the four slots survive a reload.
 import { SLOTS, normalizeGear, gearScore } from './loot.js';
 
 export const SAVE_KEY = 'bladebound.save.v2';
+export const CLASS_KEY = 'bladebound.save.v1.class';
+export const HERO_CLASSES = ['warrior', 'rogue', 'mage', 'cleric'];
 export const LEGACY_KEY = 'bladebound.save.v1';
 export const SAVE_VERSION = 2;
 export const MAX_BAG = 8;
@@ -16,8 +17,8 @@ function emptyEquipped() {
   for (const slot of SLOTS) equipped[slot] = null;
   return equipped;
 }
-// Room and chest ids follow js/world.js, so new rooms keep loading without an edit here.
-const MAX_ROOM = Math.max(0, (Number.isFinite(ROOM_COUNT) && ROOM_COUNT > 0 ? ROOM_COUNT : 8) - 1);
+// Rooms 0..7 (8 rooms); the Throne of Ash is room 5, rooms 6 and 7 sit before it.
+const MAX_ROOM = 7;
 const MAX_CHEST = 63;
 
 export function newSettings() {
@@ -41,6 +42,7 @@ export function newState() {
     level: 1,
     xp: 0,
     gold: 0,
+    class: 'warrior',
     equipped: emptyEquipped(),
     bag: [],
     room: 0,
@@ -114,8 +116,8 @@ export function sanitizeState(raw) {
       .filter((n) => Number.isInteger(n) && n >= 0 && n <= MAX_CHEST))];
   }
 
-  // Hero class (added by js/classes.js): keep it when present, never invent one here.
-  if (typeof raw.class === 'string' && /^[a-z][a-z0-9_-]{0,23}$/i.test(raw.class)) base.class = raw.class;
+  // Hero class: keep a known class, otherwise fall back to the warrior.
+  base.class = HERO_CLASSES.includes(raw.class) ? raw.class : 'warrior';
 
   const run = raw.run && typeof raw.run === 'object' ? raw.run : {};
   base.run = {
@@ -162,6 +164,12 @@ function writeStore(store) {
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
     store.savedAt = payload.savedAt;
+    // Keep the side key js/classes.js reads in sync with the active slot's class.
+    try {
+      const active = store.activeSlot >= 0 ? payload.slots[store.activeSlot] : null;
+      const cls = active && active.state && HERO_CLASSES.includes(active.state.class) ? active.state.class : null;
+      if (cls) localStorage.setItem(CLASS_KEY, cls);
+    } catch (error) { /* storage blocked */ }
     return true;
   } catch (error) {
     return false;

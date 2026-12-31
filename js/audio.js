@@ -12,13 +12,55 @@
 import { readFxSettings, writeFxSettings } from './fx.js';
 
 export const AUDIO_KEY = 'bladebound.fx.v1';
+const SAVE_KEY = 'bladebound.save.v2';
 const MASTER_VOLUME = 0.5;
 const MAX_VOICES = 16;
+
+// Read mute from the v2 save settings first, then the live game settings, then the fx key.
+function readSaveMute() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    const settings = data && data.settings;
+    if (settings && typeof settings.mute === 'boolean') return settings.mute;
+  } catch (err) { /* storage blocked or bad JSON */ }
+  return null;
+}
+
+function readLiveMute() {
+  try {
+    const game = typeof window !== 'undefined' ? window.__bladebound : null;
+    const settings = game && game.settings;
+    if (settings && typeof settings.mute === 'boolean') return settings.mute;
+  } catch (err) { /* not ready yet */ }
+  return null;
+}
+
+function readInitialMute() {
+  const fromSave = readSaveMute();
+  if (fromSave !== null) return fromSave;
+  const fromLive = readLiveMute();
+  if (fromLive !== null) return fromLive;
+  return readFxSettings().muted;
+}
+
+function writeSaveMute(on) {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object') return;
+    if (!data.settings || typeof data.settings !== 'object') data.settings = {};
+    data.settings.mute = !!on;
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  } catch (err) { /* storage blocked */ }
+}
 
 let ctx = null;
 let master = null;
 let noiseBuf = null;
-let muted = readFxSettings().muted;
+let muted = readInitialMute();
 let voices = 0;
 const lastAt = Object.create(null);
 const MIN_GAP = { swing: 45, hit: 26, death: 60, coin: 40, levelup: 350, lowhp: 1500, room: 300, bossroar: 500 };
@@ -273,6 +315,7 @@ export function lowHp(hpRatio) {
 
 export function setMuted(on) {
   muted = !!on;
+  writeSaveMute(muted);
   writeFxSettings({ muted });
   applyMute();
   return muted;
@@ -283,7 +326,7 @@ export function toggleMute() {
 }
 
 export function isMuted() {
-  return !!readFxSettings().muted;
+  return !!muted;
 }
 
 /** Number of voices still sounding. */
@@ -324,6 +367,17 @@ try {
       const m = !!readFxSettings().muted;
       if (m !== muted) { muted = m; applyMute(); }
     });
+    const onSettings = (event) => {
+      const detail = event && event.detail;
+      if (!detail || typeof detail.mute !== 'boolean') return;
+      if (detail.mute !== muted) { muted = detail.mute; applyMute(); }
+      writeSaveMute(muted);
+    };
+    window.addEventListener('bladebound:settings', onSettings);
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('bladebound:settings', onSettings);
+    }
     window.__bladeboundAudio = Audio;
+    window.Audio = Audio;
   }
 } catch (err) { /* not fatal */ }
