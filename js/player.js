@@ -54,7 +54,7 @@ export class Player {
     this._buildModel();
 
     this.pos = new THREE.Vector3(0, 0, 5.2);
-    this.vel = { x: 0, z: 0 };
+    this.vel = { x: 0, y: 0, z: 0 };
     this.knock = { x: 0, z: 0 };
     this.facing = Math.PI;
     this.level = 1;
@@ -63,7 +63,10 @@ export class Player {
     this.maxHp = this.cls.baseHp;
     this.damage = this.cls.baseDamage;
     this.hp = this.cls.baseHp;
-    this.equipped = { weapon: null, armour: null };
+    this.armour = 0;
+    this.crit = 0;
+    this.goldFind = 0;
+    this.equipped = { weapon: null, armour: null, helm: null, ring: null };
 
     this.dead = false;
     this.attack = null;
@@ -116,10 +119,39 @@ export class Player {
 
   recalcStats(adjustHp = true) {
     const oldMax = this.maxHp;
-    const armour = this.equipped && this.equipped.armour;
-    const weapon = this.equipped && this.equipped.weapon;
-    this.maxHp = this.baseMaxHp + (armour ? armour.value : 0);
-    this.damage = this.baseDamage + (weapon ? weapon.value : 0);
+    const eq = this.equipped && typeof this.equipped === 'object' ? this.equipped : {};
+    let maxHp = this.baseMaxHp;
+    let damage = this.baseDamage;
+    let armour = 0;
+    let crit = 0;
+    let goldFind = 0;
+    for (const slot of ['weapon', 'armour', 'helm', 'ring']) {
+      const item = eq[slot];
+      if (!item) continue;
+      if (Array.isArray(item.stats) && item.stats.length) {
+        for (const s of item.stats) {
+          if (!s) continue;
+          const v = Number(s.value) || 0;
+          if (s.key === 'hp') maxHp += v;
+          else if (s.key === 'damage') damage += v;
+          else if (s.key === 'armour') armour += v;
+          else if (s.key === 'crit') crit += v;
+          else if (s.key === 'gold') goldFind += v;
+        }
+      } else {
+        // Old item shape: one value. Map it to its slot's main stat.
+        const v = Number(item.value) || 0;
+        if (slot === 'weapon') damage += v;
+        else if (slot === 'armour') maxHp += v;
+        else if (slot === 'helm') armour += v;
+        else if (slot === 'ring') crit += v;
+      }
+    }
+    this.maxHp = maxHp;
+    this.damage = damage;
+    this.armour = armour;
+    this.crit = crit;
+    this.goldFind = goldFind;
     if (adjustHp) {
       if (this.maxHp > oldMax && !this.dead) this.hp += this.maxHp - oldMax;
       this.hp = clamp(this.hp, 0, this.maxHp);
@@ -249,7 +281,8 @@ export class Player {
 
   takeDamage(amount, fromX, fromZ) {
     if (this.dead || this.invuln > 0 || this.dodgeInvuln > 0) return false;
-    const dmg = Math.max(1, Math.round(amount));
+    const totalArmour = Number(this.armour) || 0;
+    const dmg = Math.max(1, Math.round(amount * 100 / (100 + totalArmour)));
     this.hp = Math.max(0, this.hp - dmg);
     this.invuln = 0.55;
     this.flash = 0.14;
