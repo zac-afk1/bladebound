@@ -4,6 +4,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { COLORS, isolateMaterials, makeHero } from './models.js';
+import { makeHeroModel, onHeroReady, preloadHeroAssets } from './hero-real.js';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -412,10 +413,17 @@ export function makeCleric() {
 
 // ---------------------------------------------------------------- router
 
-/** One factory per class; the warrior stays in models.js. */
+/** One factory per class; the warrior stays in models.js.
+ *  When the real skinned hero is loaded for this class, use it instead. */
 export function makeClassModel(id) {
+  const real = makeHeroModel(id);
+  if (real) return real;
   if (id === 'rogue') return makeRogue();
   if (id === 'mage') return makeMage();
   if (id === 'cleric') return makeCleric();
   return makeHero();
 }
+
+// Start loading the real hero models during the title screen. Nothing waits on this.
+preloadHeroAssets();
+export { onHeroReady };
