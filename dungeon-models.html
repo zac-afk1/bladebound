@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bladebound — Dungeon model test</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./js/vendor/three.module.js",
+        "three/addons/": "./js/vendor/"
+      }
+    }
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #080b14; color: #eef1f7; font-family: "Avenir Next", "Segoe UI", Arial, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+    #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+    #panel {
+      position: fixed; top: 8px; left: 8px; width: min(320px, calc(100vw - 96px));
+      padding: 10px 10px 11px; border-radius: 12px; background: rgba(10, 14, 24, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+      font-size: 11.5px; line-height: 1.35; z-index: 5;
+    }
+    #panel h1 { margin: 0 0 3px; font-size: 13px; letter-spacing: 0.06em; color: #ffe3a3; padding-right: 46px; }
+    #panel p { margin: 0; color: #9aa3b5; font-size: 10.5px; }
+    #panel-toggle { position: absolute; top: 6px; right: 6px; padding: 4px 8px; border-radius: 8px; font: inherit; font-size: 10.5px; font-weight: 700; color: #ffe3a3; background: rgba(31, 39, 58, 0.92); border: 1px solid rgba(255, 255, 255, 0.14); cursor: pointer; }
+    #panel.is-min { width: auto; padding: 5px 6px; }
+    #panel.is-min > :not(#panel-toggle) { display: none; }
+    #panel.is-min #panel-toggle { position: static; display: block; }
+    #stats {
+      position: fixed; left: 8px; bottom: 8px; width: min(620px, calc(100vw - 16px)); max-height: 34vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      padding: 7px 10px; border-radius: 10px; background: rgba(8, 11, 20, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      font: 600 11px/1.45 ui-monospace, Menlo, Consolas, monospace; color: #bfe3ff; z-index: 6;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    #stats b { color: #ffe3a3; }
+    #stats .bad { color: #ff8a8a; }
+  </style>
+</head>
+<body>
+  <canvas id="view" aria-label="Bladebound dungeon model test scene"></canvas>
+
+  <div id="panel">
+    <button id="panel-toggle" type="button" aria-label="Show or hide the test info">Hide</button>
+    <h1>BLADEBOUND · DUNGEON MODEL TEST</h1>
+    <p>Sample room corner built from <code>assets/dungeon/</code> with the vendored three r160.1 GLTFLoader. Test page only. The live game does not load these files.</p>
+  </div>
+
+  <div id="stats">loading models…</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const K = './assets/dungeon/kaykit/';
+    const PH = './assets/dungeon/polyhaven/';
+
+    // Every file this test loads. Add a key here, then place it in PLACE.
+    const FILES = {
+      floor_tile_large: { url: K + 'floor_tile_large.glb', label: 'floor tile 4x4' },
+      floor_tile_small_broken_A: { url: K + 'floor_tile_small_broken_A.glb', label: 'floor tile broken' },
+      wall: { url: K + 'wall.glb', label: 'wall 4x4' },
+      wall_corner: { url: K + 'wall_corner.glb', label: 'wall corner' },
+      wall_arched: { url: K + 'wall_arched.glb', label: 'wall arch' },
+      pillar: { url: K + 'pillar.glb', label: 'pillar' },
+      chest: { url: K + 'chest.glb', label: 'chest closed' },
+      chest_gold: { url: K + 'chest_gold.glb', label: 'chest open (lid turned)' },
+      barrel_large: { url: K + 'barrel_large.glb', label: 'barrel large' },
+      barrel_small: { url: K + 'barrel_small.glb', label: 'barrel small' },
+      box_large: { url: K + 'box_large.glb', label: 'crate large' },
+      box_small: { url: K + 'box_small.glb', label: 'crate small' },
+      torch_mounted: { url: K + 'torch_mounted.glb', label: 'wall torch' },
+      banner_red: { url: K + 'banner_red.glb', label: 'banner red' },
+      crystals: { url: './assets/dungeon/crystals/crystals.glb', label: 'crystal clusters (28 in file)' },
+      stone_fire_pit: { url: PH + 'stone_fire_pit/stone_fire_pit.gltf', label: 'fire pit / brazier' },
+      ceramic_vase_01: { url: PH + 'ceramic_vase_01/ceramic_vase_01.gltf', label: 'ceramic urn' },
+      gothic_statue: { url: PH + 'gothic_statue/gothic_statue.gltf', label: 'gothic statue' },
+    };
+
+    // Room corner: floor spans x -4..4, z -6..2. North wall row at z = -6. West wall column at x = -4.
+    const PLACE = [
+      { k: 'floor_tile_large', x: -2, z: -4 },
+      { k: 'floor_tile_large', x: 2, z: -4 },
+      { k: 'floor_tile_large', x: -2, z: 0 },
+      { k: 'floor_tile_large', x: 2, z: 0 },
+      { k: 'floor_tile_small_broken_A', x: 2.9, z: 1.1, ry: 0.35, y: 0.012 },
+      { k: 'wall_corner', x: -4, z: -6 },
+      { k: 'wall', x: 0, z: -6 },
+      { k: 'wall_arched', x: 4, z: -6 },
+      { k: 'wall', x: -4, z: -2, ry: Math.PI / 2 },
+      { k: 'wall', x: -4, z: 2, ry: Math.PI / 2 },
+      { k: 'pillar', x: -1.3, z: -3.5 },
+      { k: 'barrel_large', x: -3.15, z: -5.0 },
+      { k: 'barrel_small', x: -2.1, z: -5.1 },
+      { k: 'box_large', x: -3.25, z: -3.35, ry: 0.12 },
+      { k: 'box_small', x: -3.3, z: -2.45, ry: -0.2 },
+      { k: 'chest', x: 1.25, z: -5.0, ry: -0.25 },
+      { k: 'chest_gold', x: -1.3, z: -4.95, ry: 0.3, openLid: true },
+      { k: 'torch_mounted', x: -3.47, y: 2.15, z: -2.6, ry: Math.PI / 2 },
+      { k: 'banner_red', x: -0.1, y: 0.05, z: -5.88 },
+      { k: 'crystals', pick: 'crystal_2', x: 3.25, z: -1.5, s: 0.25, ry: 0.4 },
+      { k: 'crystals', pick: 'crystal_23', x: 3.55, z: -0.6, s: 0.42, ry: 1.1 },
+      { k: 'ceramic_vase_01', x: -3.28, z: -1.15, s: 2.0 },
+      { k: 'gothic_statue', x: -2.6, z: 0.35, ry: 0.25 },
+      { k: 'stone_fire_pit', x: 1.0, z: -0.6 },
+    ];
+
+    const statsEl = document.getElementById('stats');
+    const canvas = document.getElementById('view');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x080b14);
+    scene.fog = new THREE.Fog(0x080b14, 30, 70);
+
+    scene.add(new THREE.HemisphereLight(0x9ab8e8, 0x2a2030, 0.95));
+    const sun = new THREE.DirectionalLight(0xfff0d8, 1.9);
+    sun.position.set(6, 13, 8);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.left = -11;
+    sun.shadow.camera.right = 11;
+    sun.shadow.camera.top = 11;
+    sun.shadow.camera.bottom = -11;
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 40;
+    sun.shadow.bias = -0.0008;
+    scene.add(sun);
+
+    // Warm fire lights: one at the fire pit, one under the wall torch.
+    const fireLight = new THREE.PointLight(0xff8a3c, 26, 13, 2);
+    fireLight.position.set(1.0, 1.25, -0.6);
+    scene.add(fireLight);
+    const torchLight = new THREE.PointLight(0xffa04a, 14, 10, 2);
+    torchLight.position.set(-3.0, 2.65, -2.6);
+    scene.add(torchLight);
+
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+    const target = new THREE.Vector3(-0.3, 0.55, -2.5);
+    const baseOffset = new THREE.Vector3(8.4, 6.6, 10.4);
+
+    function resize() {
+      const w = window.innerWidth, h = window.innerHeight;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+      const aspect = w / h;
+      camera.aspect = aspect;
+      // Pull the camera back on tall screens so the whole corner stays in view.
+      const k = aspect < 1.5 ? Math.min(2.4, 1.45 / aspect) : 1;
+      camera.position.copy(target).addScaledVector(baseOffset, k);
+      camera.lookAt(target);
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    const loader = new GLTFLoader();
+    const report = { status: 'loading', files: [], errors: [], totalBytes: 0, sceneTris: 0, uniqueTris: 0, loadMs: 0, fps: 0 };
+    window.__dungeonTest = report;
+    window.__dungeonDebug = { scene, camera, renderer };
+
+    function countTris(root) {
+      let n = 0;
+      root.traverse((o) => {
+        if (!o.isMesh || !o.geometry) return;
+        const g = o.geometry;
+        n += (g.index ? g.index.count : g.attributes.position.count) / 3;
+      });
+      return Math.round(n);
+    }
+
+    function baseDir(url) {
+      return new URL(url, window.location.href).href.replace(/[^/]*$/, '');
+    }
+
+    // Fetch the file ourselves so we can report its real byte size, then parse with GLTFLoader.
+    async function loadOne(key, def) {
+      const t0 = performance.now();
+      const res = await fetch(def.url);
+      if (!res.ok) throw new Error(def.url + ' HTTP ' + res.status);
+      const buf = await res.arrayBuffer();
+      let bytes = buf.byteLength;
+      if (def.url.endsWith('.gltf')) {
+        // Count the sidecar .bin and textures too.
+        const json = JSON.parse(new TextDecoder().decode(buf));
+        const uris = [...(json.buffers || []), ...(json.images || [])].map((o) => o.uri).filter(Boolean);
+        for (const u of uris) {
+          const href = new URL(u, baseDir(def.url)).href;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              const r = await fetch(href);
+              if (r.ok) { bytes += (await r.arrayBuffer()).byteLength; break; }
+            } catch (e) { /* retry */ }
+          }
+        }
+      }
+      const gltf = await loader.parseAsync(buf, baseDir(def.url));
+      const ms = Math.round(performance.now() - t0);
+      gltf.scene.traverse((o) => {
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+      });
+      return { key, label: def.label, url: def.url, bytes, tris: countTris(gltf.scene), ms, root: gltf.scene };
+    }
+
+    async function loadAll() {
+      const t0 = performance.now();
+      const keys = Object.keys(FILES);
+      const results = await Promise.all(keys.map((k) => loadOne(k, FILES[k]).catch((err) => ({ key: k, error: String(err && err.message || err) }))));
+      const loaded = {};
+      for (const r of results) {
+        if (r.error) { report.errors.push(r.key + ': ' + r.error); continue; }
+        loaded[r.key] = r;
+        report.files.push({ key: r.key, label: r.label, bytes: r.bytes, tris: r.tris, ms: r.ms });
+        report.totalBytes += r.bytes;
+        report.uniqueTris += r.tris;
+      }
+      report.loadMs = Math.round(performance.now() - t0);
+      window.__dungeonDebug.loaded = loaded;
+
+      const group = new THREE.Group();
+      scene.add(group);
+      let sceneTris = 0;
+
+      for (const item of PLACE) {
+        let src = loaded[item.k];
+        if (!src) continue;
+        let obj;
+        let tris = src.tris;
+        if (item.pick) {
+          // One file holds many crystal clusters on a 12-unit grid. Pull out the named one.
+          const found = src.root.getObjectByName(item.pick);
+          if (!found) { report.errors.push('missing child ' + item.pick + ' in ' + item.k); continue; }
+          obj = found.clone(true);
+          obj.position.set(0, 0, 0);
+          obj.rotation.set(0, 0, 0);
+          tris = countTris(obj);
+        } else {
+          obj = src.root.clone(true);
+          if (item.k === 'chest_gold' && item.openLid) {
+            const lid = obj.getObjectByName('chest_gold_lid') || obj.getObjectByName('chest_lid');
+            if (lid) lid.rotation.x = -1.15;
+            else report.errors.push('chest_gold_lid not found');
+          }
+        }
+        obj.position.set(item.x || 0, item.y || 0, item.z || 0);
+        obj.rotation.y = item.ry || 0;
+        if (item.s) obj.scale.setScalar(item.s);
+        group.add(obj);
+        sceneTris += tris;
+      }
+      report.sceneTris = Math.round(sceneTris);
+      report.status = report.errors.length ? 'ready with errors' : 'ready';
+      drawStats();
+    }
+
+    function kb(n) { return n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : Math.round(n / 1024) + ' KB'; }
+
+    function drawStats() {
+      if (report.status === 'loading') { statsEl.textContent = 'loading ' + Object.keys(FILES).length + ' files…'; return; }
+      const head = `status ${report.status} · ${report.files.length} files · ${kb(report.totalBytes)} downloaded · scene ${report.sceneTris} tris (unique ${report.uniqueTris}) · load ${report.loadMs} ms · fps ${report.fps}`;
+      const rows = report.files.map((f) => `${f.label.padEnd(30)} ${String(Math.round(f.bytes / 1024)).padStart(5)} KB  ${String(f.tris).padStart(6)} tris  ${String(f.ms).padStart(4)} ms`);
+      const bad = report.errors.map((e) => 'FAILED ' + e);
+      statsEl.innerHTML = `<b>${head}</b>\n${rows.join('\n')}` + (bad.length ? `\n<span class="bad">${bad.join('\n')}</span>` : '');
+    }
+
+    // ---- render loop with a small fire flicker
+    let last = performance.now();
+    let frames = 0;
+    let fpsAt = last;
+    function frame(now) {
+      requestAnimationFrame(frame);
+      const t = now / 1000;
+      fireLight.intensity = 26 * (0.86 + 0.09 * Math.sin(t * 11.3) + 0.05 * Math.sin(t * 23.7));
+      torchLight.intensity = 14 * (0.88 + 0.08 * Math.sin(t * 13.1 + 1.7) + 0.04 * Math.sin(t * 29.3));
+      renderer.render(scene, camera);
+      frames++;
+      if (now - fpsAt >= 500) {
+        report.fps = Math.round((frames * 1000) / (now - fpsAt));
+        frames = 0; fpsAt = now;
+        drawStats();
+      }
+    }
+    drawStats();
+    requestAnimationFrame(frame);
+    loadAll().catch((err) => {
+      report.status = 'failed';
+      report.errors.push(String(err && err.message || err));
+      drawStats();
+    });
+
+    // Info panel toggle.
+    const panelEl = document.getElementById('panel');
+    const toggle = document.getElementById('panel-toggle');
+    toggle.addEventListener('click', () => {
+      const min = panelEl.classList.toggle('is-min');
+      toggle.textContent = min ? 'Info' : 'Hide';
+    });
+  </script>
+</body>
+</html>
