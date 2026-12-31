@@ -106,6 +106,12 @@
     <div id="bar">
       <span class="lbl">Class</span>
       <div class="grp" id="class-btns"></div>
+      <span class="lbl">Gear</span>
+      <div class="grp" id="gear-btns">
+        <button type="button" data-gear-mode="none">None</button>
+        <button type="button" data-gear-mode="weapon">Weapon</button>
+        <button type="button" data-gear-mode="full" class="is-on">Full set</button>
+      </div>
       <span class="lbl">Select</span>
       <div class="grp" id="select-btns">
         <button type="button" data-select="weapon">Weapon</button>
@@ -133,6 +139,7 @@
     const mount = document.getElementById('sheet-mount');
     const logEl = document.getElementById('pick-log');
     const classBtns = document.getElementById('class-btns');
+    const gearBtns = document.getElementById('gear-btns');
     const selectBtns = document.getElementById('select-btns');
     const ringBtn = document.getElementById('toggle-ring');
     const oldBtn = document.getElementById('toggle-old');
@@ -158,6 +165,7 @@
     };
 
     let classId = 'warrior';
+    let gearMode = 'full';
     let withRing = false;
     let withOld = false;
     let selected = null;
@@ -165,12 +173,19 @@
     function makeFake(classKey) {
       const cls = CLASSES[classKey] || CLASSES.warrior;
       const level = 5;
-      const equipped = {
-        weapon: withOld ? GEAR.old : GEAR.weapon,
-        armour: GEAR.armour,
-        helm: GEAR.helm,
-        ring: withRing ? GEAR.ring : null,
-      };
+      let equipped;
+      if (gearMode === 'none') {
+        equipped = { weapon: null, armour: null, helm: null, ring: null };
+      } else if (gearMode === 'weapon') {
+        equipped = { weapon: GEAR.weapon, armour: null, helm: null, ring: null };
+      } else {
+        equipped = {
+          weapon: withOld ? GEAR.old : GEAR.weapon,
+          armour: GEAR.armour,
+          helm: GEAR.helm,
+          ring: withRing ? GEAR.ring : null,
+        };
+      }
       const state = {
         level, xp: 175, gold: 1284, class: cls.id, equipped, bag: [],
         run: { kills: 42, goldFound: 640, bestItem: GEAR.weapon, time: 512 },
@@ -224,6 +239,9 @@
       for (const btn of classBtns.querySelectorAll('button')) {
         btn.classList.toggle('is-on', btn.dataset.cls === classId);
       }
+      for (const btn of gearBtns.querySelectorAll('button')) {
+        btn.classList.toggle('is-on', btn.dataset.gearMode === gearMode);
+      }
       for (const btn of selectBtns.querySelectorAll('button')) {
         btn.classList.toggle('is-on', (btn.dataset.select || null) === selected);
       }
@@ -241,6 +259,12 @@
       btn.addEventListener('click', () => { classId = id; redraw(); });
       classBtns.appendChild(btn);
     }
+    gearBtns.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-gear-mode]');
+      if (!btn) return;
+      gearMode = btn.dataset.gearMode || 'full';
+      redraw();
+    });
     selectBtns.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-select]');
       if (!btn) return;
