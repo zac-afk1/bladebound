@@ -1,1 +1,497 @@
-__PREVIEW__
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070a12">
+  <title>Bladebound — Hero portraits</title>
+  <link rel="icon" href="data:,">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: 20px 14px calc(28px + env(safe-area-inset-bottom, 0px));
+      background:
+        radial-gradient(ellipse 72% 42% at 50% 0%, rgba(242, 191, 91, 0.09), transparent 70%),
+        radial-gradient(ellipse 86% 56% at 50% 100%, rgba(20, 28, 52, 0.85), transparent 72%),
+        #070a12;
+      color: #f4efe4;
+      font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      -webkit-text-size-adjust: 100%;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+    .wrap { width: min(100%, 1160px); margin: 0 auto; display: flex; flex-direction: column; gap: 26px; }
+    header { text-align: center; }
+    .kicker {
+      margin: 0 0 4px;
+      font-size: 11px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: #f2bf5b;
+      opacity: 0.85;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font: 700 clamp(22px, 6vw, 32px)/1.1 "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+      letter-spacing: 0.04em;
+      color: #ffe3a3;
+      text-shadow: 0 2px 14px rgba(242, 191, 91, 0.25);
+    }
+    header p { margin: 0; font-size: 13px; color: #b9b3a6; line-height: 1.45; }
+    section {
+      position: relative;
+      padding: 14px;
+      border-radius: 18px;
+      background:
+        repeating-linear-gradient(118deg, rgba(255, 255, 255, 0.02) 0 2px, transparent 2px 7px),
+        radial-gradient(ellipse 72% 54% at 50% 20%, rgba(242, 191, 91, 0.08), transparent 70%),
+        linear-gradient(180deg, #171b2b 0%, #0e1220 52%, #090b14 100%);
+      border: 1px solid rgba(242, 191, 91, 0.28);
+      box-shadow: inset 0 0 0 1px rgba(6, 8, 15, 0.85), 0 12px 28px rgba(0, 0, 0, 0.4);
+    }
+    h2 {
+      margin: 0 0 12px;
+      font: 700 12px/1.2 "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #f2bf5b;
+    }
+    h2 span { color: #8f8a80; letter-spacing: 0.06em; text-transform: none; font-weight: 500; margin-left: 6px; }
+
+    /* Row of four at 96 px */
+    .row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      justify-items: center;
+    }
+    .tile { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; }
+    .tile .pic {
+      width: 96px;
+      max-width: 100%;
+      aspect-ratio: 1;
+      border-radius: 14px;
+      background:
+        radial-gradient(ellipse 78% 62% at 50% 36%, rgba(242, 191, 91, 0.17), transparent 72%),
+        radial-gradient(ellipse 70% 56% at 66% 88%, rgba(86, 119, 200, 0.17), transparent 74%),
+        linear-gradient(180deg, #1c2033 0%, #10131f 58%, #080a12 100%);
+      border: 1px solid rgba(242, 191, 91, 0.42);
+      box-shadow: inset 0 0 0 1px rgba(6, 8, 15, 0.9), inset 0 0 20px rgba(0, 0, 0, 0.65), 0 8px 18px rgba(0, 0, 0, 0.45);
+    }
+    .tile .name {
+      font: 700 12px/1 "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #e9dcc0;
+      white-space: nowrap;
+    }
+
+    /* Large 320 px grid, stacks on small screens */
+    .large-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+      justify-items: center;
+    }
+    .card { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+    .card .pic {
+      width: 320px;
+      max-width: 100%;
+      aspect-ratio: 1;
+      border-radius: 20px;
+      background:
+        radial-gradient(ellipse 70% 56% at 46% 34%, rgba(242, 191, 91, 0.16), transparent 72%),
+        radial-gradient(ellipse 66% 54% at 68% 86%, rgba(86, 119, 200, 0.18), transparent 74%),
+        radial-gradient(ellipse 90% 70% at 50% 50%, transparent 40%, rgba(4, 5, 10, 0.55) 100%),
+        linear-gradient(180deg, #20253a 0%, #121624 56%, #080a12 100%);
+      border: 1px solid rgba(242, 191, 91, 0.4);
+      box-shadow:
+        inset 0 0 0 1px rgba(6, 8, 15, 0.9),
+        inset 0 0 0 4px rgba(242, 191, 91, 0.06),
+        inset 0 0 44px rgba(0, 0, 0, 0.7),
+        0 16px 34px rgba(0, 0, 0, 0.5);
+    }
+    .card .name {
+      font: 700 15px/1 "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #ffe3a3;
+    }
+
+    /* 40 px strip */
+    .strip { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-end; }
+    .chip { display: flex; align-items: center; gap: 8px; }
+    .chip .pic {
+      width: 40px;
+      height: 40px;
+      flex: none;
+      border-radius: 9px;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 80% 66% at 50% 36%, rgba(242, 191, 91, 0.18), transparent 72%),
+        linear-gradient(180deg, #222741 0%, #0c0f1b 70%);
+      border: 1px solid rgba(242, 191, 91, 0.4);
+      box-shadow: inset 0 0 0 1px rgba(6, 8, 15, 0.85), inset 0 0 8px rgba(0, 0, 0, 0.6);
+    }
+    .chip .lbl { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #b9b3a6; }
+
+    /* Slider */
+    .slider-box { display: flex; flex-direction: column; gap: 12px; }
+    .slider-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .slider-row label { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: #b9b3a6; }
+    .slider-row input[type="range"] { flex: 1 1 180px; min-width: 0; accent-color: #f2bf5b; height: 30px; }
+    .size-readout {
+      min-width: 62px;
+      text-align: center;
+      font: 700 13px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      color: #ffe3a3;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(242, 191, 91, 0.3);
+    }
+    .slider-stage {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 18px;
+      min-height: 150px;
+      padding: 10px 0 2px;
+    }
+    .slider-stage .slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .slider-stage .slot .pic {
+      border-radius: 14px;
+      background:
+        radial-gradient(ellipse 80% 64% at 50% 36%, rgba(242, 191, 91, 0.16), transparent 72%),
+        linear-gradient(180deg, #1f2438 0%, #0b0e19 72%);
+      border: 1px solid rgba(242, 191, 91, 0.36);
+      box-shadow: inset 0 0 0 1px rgba(6, 8, 15, 0.85), inset 0 0 18px rgba(0, 0, 0, 0.6);
+    }
+    .slider-stage .slot small { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #8f8a80; }
+
+    /* mountPortrait tester */
+    .tester { display: flex; flex-direction: column; gap: 12px; }
+    .tester-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .btn {
+      appearance: none;
+      font: 600 13px/1 "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      letter-spacing: 0.04em;
+      color: #f4efe4;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(242, 191, 91, 0.4);
+      background: linear-gradient(180deg, #2a3047 0%, #161a2a 100%);
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn.on { color: #1a1208; background: linear-gradient(180deg, #ffe3a3 0%, #d9a441 100%); border-color: #ffe3a3; }
+    .btn.danger { border-color: rgba(194, 80, 62, 0.65); }
+    .btn:focus-visible { outline: 2px solid #ffe3a3; outline-offset: 2px; }
+    .mount-pic {
+      width: 160px;
+      height: 160px;
+      border-radius: 16px;
+      background:
+        radial-gradient(ellipse 78% 62% at 50% 34%, rgba(242, 191, 91, 0.17), transparent 72%),
+        radial-gradient(ellipse 70% 56% at 68% 86%, rgba(86, 119, 200, 0.18), transparent 74%),
+        linear-gradient(180deg, #1f2439 0%, #0c0f1b 70%);
+      border: 1px solid rgba(242, 191, 91, 0.42);
+      box-shadow: inset 0 0 0 1px rgba(6, 8, 15, 0.9), inset 0 0 22px rgba(0, 0, 0, 0.65);
+      display: grid;
+      place-items: center;
+    }
+    .mount-pic > svg { width: 100%; height: 100%; display: block; }
+    .status {
+      font: 500 12px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      color: #a9d6b0;
+      margin: 0;
+      min-height: 18px;
+    }
+    .status.warn { color: #f0b08a; }
+    .checks { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12px; color: #b9b3a6; }
+    .checks li::before { content: "• "; color: #f2bf5b; }
+    .checks li.ok { color: #a9d6b0; }
+    .checks li.bad { color: #f08a7a; }
+
+    @media (max-width: 520px) {
+      .row { gap: 8px; }
+      .tile .pic { width: 100%; border-radius: 12px; }
+      .tile .name { font-size: 10px; letter-spacing: 0.08em; }
+      .strip { flex-wrap: nowrap; justify-content: space-between; gap: 6px; }
+      .chip { flex-direction: column; gap: 5px; flex: 1 1 0; min-width: 0; }
+      .chip .lbl { font-size: 9px; letter-spacing: 0.04em; }
+      section { padding: 12px 10px; border-radius: 16px; }
+      .wrap { gap: 18px; }
+    }
+    @media (min-width: 900px) {
+      body { padding-top: 34px; }
+      .large-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .row { gap: 18px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <p class="kicker">Bladebound · UI piece</p>
+      <h1>Hero Portraits</h1>
+      <p>Four painted busts drawn as inline SVG in code. Sharp at any size, no downloads, no image files.</p>
+    </header>
+
+    <section aria-labelledby="h-row">
+      <h2 id="h-row">All four <span>96 px, mountPortrait</span></h2>
+      <div class="row" id="row-96"></div>
+    </section>
+
+    <section aria-labelledby="h-large">
+      <h2 id="h-large">Large <span>320 px, heroPortrait markup</span></h2>
+      <div class="large-grid" id="grid-320"></div>
+    </section>
+
+    <section aria-labelledby="h-strip">
+      <h2 id="h-strip">Phone strip <span>40 px</span></h2>
+      <div class="strip" id="strip-40"></div>
+    </section>
+
+    <section aria-labelledby="h-slider">
+      <h2 id="h-slider">Live size slider <span>setSize on mounted portraits</span></h2>
+      <div class="slider-box">
+        <div class="slider-row">
+          <label for="size-range">Size</label>
+          <input id="size-range" type="range" min="32" max="256" step="4" value="96" aria-label="Portrait size in pixels">
+          <output class="size-readout" id="size-out" for="size-range">96 px</output>
+        </div>
+        <div class="slider-stage" id="slider-stage"></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-api">
+      <h2 id="h-api">mountPortrait tester <span>setClass, destroy, replace, fallback</span></h2>
+      <div class="tester">
+        <div class="tester-row">
+          <div class="mount-pic" id="tester-pic">stale content that must be replaced</div>
+          <div class="tester" style="flex:1 1 200px">
+            <div class="tester-row" id="class-btns">
+              <button class="btn on" type="button" data-class="warrior">Warrior</button>
+              <button class="btn" type="button" data-class="rogue">Rogue</button>
+              <button class="btn" type="button" data-class="mage">Mage</button>
+              <button class="btn" type="button" data-class="cleric">Cleric</button>
+            </div>
+            <div class="tester-row">
+              <button class="btn danger" type="button" id="btn-destroy">destroy()</button>
+              <button class="btn" type="button" id="btn-remount">Mount again</button>
+            </div>
+            <p class="status" id="status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+        <ul class="checks" id="checks"></ul>
+      </div>
+    </section>
+  </div>
+
+  <script type="module">
+    import { heroPortrait, mountPortrait } from './js/portrait.js';
+
+    const CLASSES = ['warrior', 'rogue', 'mage', 'cleric'];
+    const NAMES = { warrior: 'Warrior', rogue: 'Rogue', mage: 'Mage', cleric: 'Cleric' };
+
+    // 1. Row at 96 px through mountPortrait.
+    const row = document.getElementById('row-96');
+    for (const id of CLASSES) {
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      const pic = document.createElement('div');
+      pic.className = 'pic';
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = NAMES[id];
+      tile.append(pic, name);
+      row.append(tile);
+      mountPortrait(pic, id, 96);
+    }
+
+    // 2. Large 320 px from the raw heroPortrait string.
+    const grid = document.getElementById('grid-320');
+    for (const id of CLASSES) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      const pic = document.createElement('div');
+      pic.className = 'pic';
+      pic.innerHTML = heroPortrait(id, 320);
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = NAMES[id];
+      card.append(pic, name);
+      grid.append(card);
+    }
+
+    // 3. 40 px strip through mountPortrait.
+    const strip = document.getElementById('strip-40');
+    for (const id of CLASSES) {
+      const chip = document.createElement('div');
+      chip.className = 'chip';
+      const pic = document.createElement('div');
+      pic.className = 'pic';
+      const lbl = document.createElement('span');
+      lbl.className = 'lbl';
+      lbl.textContent = NAMES[id];
+      chip.append(pic, lbl);
+      strip.append(chip);
+      mountPortrait(pic, id, 40);
+    }
+
+    // 4. Live slider: mounts four portraits and drives them with setSize.
+    const stage = document.getElementById('slider-stage');
+    const range = document.getElementById('size-range');
+    const out = document.getElementById('size-out');
+    const sliderHandles = [];
+    for (const id of CLASSES) {
+      const slot = document.createElement('div');
+      slot.className = 'slot';
+      const pic = document.createElement('div');
+      pic.className = 'pic';
+      const tag = document.createElement('small');
+      tag.textContent = NAMES[id];
+      slot.append(pic, tag);
+      stage.append(slot);
+      const h = mountPortrait(pic, id, 96);
+      sliderHandles.push({ h, pic });
+    }
+    function applySize(size) {
+      const s = Number(size);
+      out.textContent = s + ' px';
+      for (const { h, pic } of sliderHandles) {
+        h.setSize(s);
+        pic.style.width = s + 'px';
+        pic.style.height = s + 'px';
+      }
+    }
+    range.addEventListener('input', () => applySize(range.value));
+    applySize(range.value);
+
+    // 5. Interactive mountPortrait tester + self checks.
+    const testerPic = document.getElementById('tester-pic');
+    const statusEl = document.getElementById('status');
+    const classBtns = [...document.querySelectorAll('#class-btns .btn')];
+    const checksEl = document.getElementById('checks');
+    let tester = null;
+    let testerClass = 'warrior';
+
+    function mountTester() {
+      testerClass = 'warrior';
+      tester = mountPortrait(testerPic, testerClass, 128);
+      testerPic.style.width = '160px';
+      testerPic.style.height = '160px';
+      setActive('warrior');
+      say('Mounted warrior. Old content replaced: ' + !testerPic.textContent.trim());
+    }
+    function setActive(id) {
+      for (const b of classBtns) b.classList.toggle('on', b.dataset.class === id);
+    }
+    function say(msg, warn) {
+      statusEl.textContent = msg;
+      statusEl.classList.toggle('warn', !!warn);
+    }
+    for (const b of classBtns) {
+      b.addEventListener('click', () => {
+        if (!tester) { say('Destroyed. Press "Mount again" first.', true); return; }
+        testerClass = b.dataset.class;
+        tester.setClass(testerClass);
+        setActive(testerClass);
+        say('setClass("' + testerClass + '") -> ' + TESTER_LABEL());
+      });
+    }
+    function TESTER_LABEL() {
+      const svg = testerPic.querySelector('svg');
+      return svg ? svg.getAttribute('aria-label') : 'no svg';
+    }
+    document.getElementById('btn-destroy').addEventListener('click', () => {
+      if (!tester) { say('Already destroyed.', true); return; }
+      tester.destroy();
+      tester = null;
+      say('destroy(): container is empty = ' + (testerPic.innerHTML === '') + ', class removed = ' + !testerPic.classList.contains('bb-portrait'));
+    });
+    document.getElementById('btn-remount').addEventListener('click', mountTester);
+    mountTester();
+
+    // Self checks (run once at load, printed below the tester).
+    function runChecks() {
+      const res = [];
+      const add = (ok, text) => res.push({ ok, text });
+      const parsed = (markup) => {
+        const d = document.createElement('div');
+        d.innerHTML = markup;
+        return d.querySelector('svg');
+      };
+      // Fallback for a bad or missing class id.
+      const bad = parsed(heroPortrait('nonsense', 96));
+      add(!!bad && bad.getAttribute('aria-label') === 'Warrior portrait', 'heroPortrait("nonsense") falls back to warrior');
+      const none = parsed(heroPortrait(undefined, 96));
+      add(!!none && none.getAttribute('aria-label') === 'Warrior portrait', 'heroPortrait() with no id falls back to warrior');
+      // Size attributes and fixed viewBox.
+      const sizes = [40, 96, 256, 512].every((s) => {
+        const svg = parsed(heroPortrait('mage', s));
+        return svg && svg.getAttribute('width') === String(s) && svg.getAttribute('height') === String(s) && svg.getAttribute('viewBox') === '0 0 96 96';
+      });
+      add(sizes, 'width/height follow 40, 96, 256, 512; viewBox stays 0 0 96 96');
+      // No text nodes, images or filters in any portrait.
+      const clean = CLASSES.every((id) => {
+        const markup = heroPortrait(id, 96);
+        return !/<text|<image|<filter|<foreignObject|href="http|href="\.\.?\//i.test(markup);
+      });
+      add(clean, 'no <text>, <image>, <filter> or external href in any portrait');
+      // mountPortrait into a detached element.
+      const detached = document.createElement('div');
+      const h = mountPortrait(detached, 'rogue', 64);
+      const okMount = detached.querySelectorAll('svg').length === 1 && detached.querySelector('svg').getAttribute('aria-label') === 'Rogue portrait' && detached.classList.contains('bb-portrait');
+      h.setClass('cleric');
+      const okSet = detached.querySelector('svg') && detached.querySelector('svg').getAttribute('aria-label') === 'Cleric portrait';
+      h.setSize(120);
+      const okSize = detached.querySelector('svg').getAttribute('width') === '120';
+      add(okMount && okSet && okSize, 'mountPortrait on a detached element works (mount, setClass, setSize)');
+      // destroy then mount again.
+      h.destroy();
+      const okDestroy = detached.innerHTML === '' && !detached.classList.contains('bb-portrait');
+      const h2 = mountPortrait(detached, 'mage', 80);
+      const okAgain = okDestroy && detached.querySelectorAll('svg').length === 1 && detached.querySelector('svg').getAttribute('aria-label') === 'Mage portrait';
+      h2.destroy();
+      h.destroy();
+      add(okAgain, 'destroy() empties the container; a second mount works');
+      // Mount over an element with existing content.
+      const busy = document.createElement('div');
+      busy.innerHTML = '<p>old</p><span>stuff</span>';
+      const hb = mountPortrait(busy, 'warrior', 96);
+      const okReplace = busy.querySelectorAll('svg').length === 1 && !busy.querySelector('p') && busy.children.length === 1;
+      hb.destroy();
+      add(okReplace, 'mountPortrait replaces existing container content cleanly');
+      // CSS link injected once.
+      const links = document.querySelectorAll('link#portrait-css');
+      add(links.length === 1 && /portrait\.css$/.test(links[0].getAttribute('href') || ''), 'css/portrait.css injected once as <link id="portrait-css">');
+      // Unknown id in mountPortrait falls back too.
+      const fb = document.createElement('div');
+      const hf = mountPortrait(fb, 'nope', 48);
+      add(fb.querySelector('svg') && fb.querySelector('svg').getAttribute('aria-label') === 'Warrior portrait', 'mountPortrait("nope") falls back to warrior');
+      hf.destroy();
+      for (const r of res) {
+        const li = document.createElement('li');
+        li.textContent = r.text;
+        li.className = r.ok ? 'ok' : 'bad';
+        checksEl.append(li);
+      }
+      return res.every((r) => r.ok);
+    }
+    const allOk = runChecks();
+    window.__portraitPreview = { allOk, classes: CLASSES, heroPortrait, mountPortrait };
+  </script>
+</body>
+</html>
