@@ -125,6 +125,7 @@
       box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 0 18px rgba(242, 191, 91, 0.35);
     }
     .class-row button:focus-visible { outline: 2px solid #ffe3a3; outline-offset: 2px; }
+    .gear-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
     /* Phone: the hero box is about 220 x 260, like the real character sheet. */
     @media (max-width: 520px) {
@@ -165,6 +166,12 @@
       <button type="button" data-class="mage" style="--accent:#8fa8ff">Mage</button>
       <button type="button" data-class="cleric" style="--accent:#ffe08a">Cleric</button>
     </nav>
+
+    <nav class="class-row gear-row" aria-label="Worn gear demo">
+      <button type="button" data-gear-mode="empty">No gear</button>
+      <button type="button" data-gear-mode="weapon">Weapon</button>
+      <button type="button" data-gear-mode="full" class="is-on">Full set</button>
+    </nav>
   </main>
 
   <script type="module">
@@ -174,9 +181,21 @@
     const params = new URLSearchParams(location.search);
     const start = VALID.includes(params.get('class')) ? params.get('class') : 'warrior';
 
+    const GEAR_PRESETS = {
+      empty: { weapon: null, armour: null, helm: null, ring: null },
+      weapon: { weapon: { rarity: 'epic' }, armour: null, helm: null, ring: null },
+      full: {
+        weapon: { rarity: 'epic' },
+        armour: { rarity: 'rare' },
+        helm: { rarity: 'uncommon' },
+        ring: { rarity: 'rare' },
+      },
+    };
+
     const stage = document.getElementById('hero-stage');
-    const view = mountHeroPreview(stage, { classId: start });
+    const view = mountHeroPreview(stage, { classId: start, gear: GEAR_PRESETS.full });
     window.heroPreview = view; // handy for the console and tests
+    window.heroGearPresets = GEAR_PRESETS;
 
     const buttons = Array.from(document.querySelectorAll('.class-row [data-class]'));
     function mark(id) {
@@ -187,6 +206,19 @@
       b.addEventListener('click', () => {
         view.setClass(b.dataset.class);
         mark(b.dataset.class);
+      });
+    }
+
+    const gearButtons = Array.from(document.querySelectorAll('[data-gear-mode]'));
+    function markGear(mode) {
+      for (const b of gearButtons) b.classList.toggle('is-on', b.dataset.gearMode === mode);
+    }
+    markGear('full');
+    for (const b of gearButtons) {
+      b.addEventListener('click', () => {
+        const mode = b.dataset.gearMode;
+        view.setGear(GEAR_PRESETS[mode] || null);
+        markGear(mode);
       });
     }
   </script>
