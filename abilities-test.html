@@ -106,8 +106,8 @@ test('ABILITIES has the 8 node ids and valid skill data', () => {
   }
 });
 
-test('BUFF_FIELDS lists the buff, shield and slow fields', () => {
-  for (const k of ['player._bbBuff', 'player._bbShield', 'enemy.slowUntil', 'enemy.slowMult']) {
+test('BUFF_FIELDS lists the buff, shield, slow and dash fields', () => {
+  for (const k of ['player._bbBuff', 'player._bbShield', 'enemy.slowUntil', 'enemy.slowMult', 'ctx.movePlayer']) {
     ok(BUFF_FIELDS[k] && typeof BUFF_FIELDS[k].meaning === 'string', 'missing ' + k);
   }
 });
@@ -194,13 +194,24 @@ test('Shadow Dash: moves 6 units forward and cuts foes passed within 1.4', () =>
   ok(p.rings.length === 3, 'rings ' + p.rings.length);
 });
 
-test('Shadow Dash without ctx.movePlayer uses the world clamp and stops at walls', () => {
+test('Shadow Dash without ctx.movePlayer uses ctx.isWalkable and stops short of walls', () => {
   const p = makePlayer({ pos: { x: 0, z: 5.2 } });
   const c = makeCtx(p);
   delete c.movePlayer;
+  c.isWalkable = (x, z) => z < 8.0;
   ABILITIES['rogue-shadow'].cast(p, c);
-  ok(p.pos.z > 5.2, 'moved at all');
-  ok(p.pos.z <= 8.5, 'stopped before wall, z=' + p.pos.z.toFixed(2));
+  ok(near(p.pos.z, 7.7, 0.001), 'stopped short of wall, z=' + p.pos.z.toFixed(2));
+});
+
+test('Shadow Dash with ctx.world.moveCircle clamps through the world helper', () => {
+  const p = makePlayer();
+  const c = makeCtx(p);
+  delete c.movePlayer;
+  let calls = 0;
+  c.world = { moveCircle(pos, dx, dz) { calls++; pos.x += dx; pos.z += dz; return true; } };
+  ABILITIES['rogue-shadow'].cast(p, c);
+  ok(calls === 12, 'moveCircle calls ' + calls);
+  ok(near(p.pos.z, 6, 0.001), 'end z ' + p.pos.z);
 });
 
 test('Frost Nova: 360 ring at 3.2, x1.2, slows foes in range', () => {
