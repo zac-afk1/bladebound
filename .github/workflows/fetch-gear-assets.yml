@@ -1,0 +1,242 @@
+name: Fetch gear and treasure models
+on:
+  push:
+    paths:
+      - '.github/workflows/fetch-gear-assets.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download CC0 gear models and Three.js r160 GLTFLoader
+        run: |
+          set -euo pipefail
+          mkdir -p assets/gear/quaternius-rpg assets/gear/quaternius-weapons assets/gear/kaykit-fantasy-weapons assets/gear/kaykit-dungeon assets/gear/kaykit-adventurers js/gear-vendor/loaders js/gear-vendor/utils
+          # Each line is: <file name at the source> <path in this repo>
+          Q1='https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/rpg_items_pack/'
+          while read -r src dst; do [ -z "$src" ] && continue; curl -fsSL --retry 3 -o "$dst" "$Q1$src"; done <<'LIST'
+          Armor_Black.glb assets/gear/quaternius-rpg/armor_black.glb
+          Armor_Golden.glb assets/gear/quaternius-rpg/armor_golden.glb
+          Armor_Leather.glb assets/gear/quaternius-rpg/armor_leather.glb
+          Armor_Metal.glb assets/gear/quaternius-rpg/armor_metal.glb
+          Armor_Metal2.glb assets/gear/quaternius-rpg/armor_metal2.glb
+          Axe_Double.glb assets/gear/quaternius-rpg/axe_double.glb
+          Axe_small.glb assets/gear/quaternius-rpg/axe_small.glb
+          Bow_Golden.glb assets/gear/quaternius-rpg/bow_golden.glb
+          Bow_Wooden.glb assets/gear/quaternius-rpg/bow_wooden.glb
+          Chest_Closed.glb assets/gear/quaternius-rpg/chest_closed.glb
+          Chest_Ingots.glb assets/gear/quaternius-rpg/chest_ingots.glb
+          Chest_Open.glb assets/gear/quaternius-rpg/chest_open.glb
+          Coin.glb assets/gear/quaternius-rpg/coin.glb
+          Coin_Skull.glb assets/gear/quaternius-rpg/coin_skull.glb
+          Coin_Star.glb assets/gear/quaternius-rpg/coin_star.glb
+          Crown.glb assets/gear/quaternius-rpg/crown.glb
+          Crown2.glb assets/gear/quaternius-rpg/crown2.glb
+          Crystal1.glb assets/gear/quaternius-rpg/crystal1.glb
+          Crystal2.glb assets/gear/quaternius-rpg/crystal2.glb
+          Crystal4.glb assets/gear/quaternius-rpg/crystal4.glb
+          Crystal5.glb assets/gear/quaternius-rpg/crystal5.glb
+          Dagger.glb assets/gear/quaternius-rpg/dagger.glb
+          Dagger_Golden.glb assets/gear/quaternius-rpg/dagger_golden.glb
+          Hammer_Double.glb assets/gear/quaternius-rpg/hammer_double.glb
+          Hammer_Double_Golden.glb assets/gear/quaternius-rpg/hammer_double_golden.glb
+          Key1.glb assets/gear/quaternius-rpg/key1.glb
+          Key2.glb assets/gear/quaternius-rpg/key2.glb
+          Key3.glb assets/gear/quaternius-rpg/key3.glb
+          Key4.glb assets/gear/quaternius-rpg/key4.glb
+          Necklace1.glb assets/gear/quaternius-rpg/necklace1.glb
+          Necklace2.glb assets/gear/quaternius-rpg/necklace2.glb
+          Necklace3.glb assets/gear/quaternius-rpg/necklace3.glb
+          Potion11_Filled.glb assets/gear/quaternius-rpg/potion11_filled.glb
+          Potion1_Filled.glb assets/gear/quaternius-rpg/potion1_filled.glb
+          Potion3_Filled.glb assets/gear/quaternius-rpg/potion3_filled.glb
+          Potion5_Filled.glb assets/gear/quaternius-rpg/potion5_filled.glb
+          Potion7_Filled.glb assets/gear/quaternius-rpg/potion7_filled.glb
+          Potion9_Filled.glb assets/gear/quaternius-rpg/potion9_filled.glb
+          Ring1.glb assets/gear/quaternius-rpg/ring1.glb
+          Ring2.glb assets/gear/quaternius-rpg/ring2.glb
+          Ring3.glb assets/gear/quaternius-rpg/ring3.glb
+          Ring4.glb assets/gear/quaternius-rpg/ring4.glb
+          Ring5.glb assets/gear/quaternius-rpg/ring5.glb
+          Ring6.glb assets/gear/quaternius-rpg/ring6.glb
+          Ring7.glb assets/gear/quaternius-rpg/ring7.glb
+          Sword.glb assets/gear/quaternius-rpg/sword.glb
+          Sword_big.glb assets/gear/quaternius-rpg/sword_big.glb
+          Sword_Golden.glb assets/gear/quaternius-rpg/sword_golden.glb
+          LIST
+          Q2='https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/medieval_weapons_pack/'
+          while read -r src dst; do [ -z "$src" ] && continue; curl -fsSL --retry 3 -o "$dst" "$Q2$src"; done <<'LIST'
+          Axe.glb assets/gear/quaternius-weapons/axe.glb
+          Axe_Double.glb assets/gear/quaternius-weapons/axe_double.glb
+          Bow_Wooden.glb assets/gear/quaternius-weapons/bow_wooden.glb
+          Bow_Wooden2.glb assets/gear/quaternius-weapons/bow_wooden2.glb
+          Claymore.glb assets/gear/quaternius-weapons/claymore.glb
+          Dagger.glb assets/gear/quaternius-weapons/dagger.glb
+          Hammer_Small.glb assets/gear/quaternius-weapons/hammer_small.glb
+          Shield_Celtic_Golden.glb assets/gear/quaternius-weapons/shield_celtic_golden.glb
+          Shield_Heater.glb assets/gear/quaternius-weapons/shield_heater.glb
+          Shield_Round.glb assets/gear/quaternius-weapons/shield_round.glb
+          Shield_Round_2.glb assets/gear/quaternius-weapons/shield_round_2.glb
+          Sword.glb assets/gear/quaternius-weapons/sword.glb
+          LIST
+          KFW='https://raw.githubusercontent.com/GeorgeQLe/assets-kaykit-3d-props/main/assets/kaykit/fantasy-weapons-bits-1.0/Assets/gltf/'
+          while read -r src dst; do [ -z "$src" ] && continue; curl -fsSL --retry 3 -o "$dst" "$KFW$src"; done <<'LIST'
+          axe_A.gltf assets/gear/kaykit-fantasy-weapons/axe_a.gltf
+          axe_A.bin assets/gear/kaykit-fantasy-weapons/axe_A.bin
+          axe_C.gltf assets/gear/kaykit-fantasy-weapons/axe_c.gltf
+          axe_C.bin assets/gear/kaykit-fantasy-weapons/axe_C.bin
+          bow_A_withString.gltf assets/gear/kaykit-fantasy-weapons/bow_a_withstring.gltf
+          bow_A_withString.bin assets/gear/kaykit-fantasy-weapons/bow_A_withString.bin
+          bow_B_withString.gltf assets/gear/kaykit-fantasy-weapons/bow_b_withstring.gltf
+          bow_B_withString.bin assets/gear/kaykit-fantasy-weapons/bow_B_withString.bin
+          dagger_B.gltf assets/gear/kaykit-fantasy-weapons/dagger_b.gltf
+          dagger_B.bin assets/gear/kaykit-fantasy-weapons/dagger_B.bin
+          dagger_C.gltf assets/gear/kaykit-fantasy-weapons/dagger_c.gltf
+          dagger_C.bin assets/gear/kaykit-fantasy-weapons/dagger_C.bin
+          hammer_A.gltf assets/gear/kaykit-fantasy-weapons/hammer_a.gltf
+          hammer_A.bin assets/gear/kaykit-fantasy-weapons/hammer_A.bin
+          hammer_C.gltf assets/gear/kaykit-fantasy-weapons/hammer_c.gltf
+          hammer_C.bin assets/gear/kaykit-fantasy-weapons/hammer_C.bin
+          shield_A.gltf assets/gear/kaykit-fantasy-weapons/shield_a.gltf
+          shield_A.bin assets/gear/kaykit-fantasy-weapons/shield_A.bin
+          shield_C.gltf assets/gear/kaykit-fantasy-weapons/shield_c.gltf
+          shield_C.bin assets/gear/kaykit-fantasy-weapons/shield_C.bin
+          staff_A.gltf assets/gear/kaykit-fantasy-weapons/staff_a.gltf
+          staff_A.bin assets/gear/kaykit-fantasy-weapons/staff_A.bin
+          staff_C.gltf assets/gear/kaykit-fantasy-weapons/staff_c.gltf
+          staff_C.bin assets/gear/kaykit-fantasy-weapons/staff_C.bin
+          sword_A.gltf assets/gear/kaykit-fantasy-weapons/sword_a.gltf
+          sword_A.bin assets/gear/kaykit-fantasy-weapons/sword_A.bin
+          sword_B.gltf assets/gear/kaykit-fantasy-weapons/sword_b.gltf
+          sword_B.bin assets/gear/kaykit-fantasy-weapons/sword_B.bin
+          sword_D.gltf assets/gear/kaykit-fantasy-weapons/sword_d.gltf
+          sword_D.bin assets/gear/kaykit-fantasy-weapons/sword_D.bin
+          sword_G.gltf assets/gear/kaykit-fantasy-weapons/sword_g.gltf
+          sword_G.bin assets/gear/kaykit-fantasy-weapons/sword_G.bin
+          weapons_bits_texture.png assets/gear/kaykit-fantasy-weapons/weapons_bits_texture.png
+          LIST
+          KD='https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0/main/addons/kaykit_dungeon_remastered/Assets/gltf/'
+          while read -r src dst; do [ -z "$src" ] && continue; curl -fsSL --retry 3 -o "$dst" "$KD$src"; done <<'LIST'
+          chest.glb assets/gear/kaykit-dungeon/chest.glb
+          chest_gold.glb assets/gear/kaykit-dungeon/chest_gold.glb
+          coin.gltf.glb assets/gear/kaykit-dungeon/coin.glb
+          coin_stack_small.gltf.glb assets/gear/kaykit-dungeon/coin_stack_small.glb
+          coin_stack_medium.gltf.glb assets/gear/kaykit-dungeon/coin_stack_medium.glb
+          coin_stack_large.gltf.glb assets/gear/kaykit-dungeon/coin_stack_large.glb
+          key.gltf.glb assets/gear/kaykit-dungeon/key.glb
+          keyring.gltf.glb assets/gear/kaykit-dungeon/keyring.glb
+          sword_shield.gltf.glb assets/gear/kaykit-dungeon/sword_shield.glb
+          sword_shield_gold.gltf.glb assets/gear/kaykit-dungeon/sword_shield_gold.glb
+          bottle_A_labeled_green.gltf.glb assets/gear/kaykit-dungeon/bottle_a_labeled_green.glb
+          bottle_B_green.gltf.glb assets/gear/kaykit-dungeon/bottle_b_green.glb
+          bottle_C_brown.gltf.glb assets/gear/kaykit-dungeon/bottle_c_brown.glb
+          LIST
+          KA='https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/main/addons/kaykit_character_pack_adventures/Assets/gltf/'
+          while read -r src dst; do [ -z "$src" ] && continue; curl -fsSL --retry 3 -o "$dst" "$KA$src"; done <<'LIST'
+          sword_1handed.gltf assets/gear/kaykit-adventurers/sword_1handed.gltf
+          sword_1handed.bin assets/gear/kaykit-adventurers/sword_1handed.bin
+          sword_2handed.gltf assets/gear/kaykit-adventurers/sword_2handed.gltf
+          sword_2handed.bin assets/gear/kaykit-adventurers/sword_2handed.bin
+          axe_1handed.gltf assets/gear/kaykit-adventurers/axe_1handed.gltf
+          axe_1handed.bin assets/gear/kaykit-adventurers/axe_1handed.bin
+          dagger.gltf assets/gear/kaykit-adventurers/dagger.gltf
+          dagger.bin assets/gear/kaykit-adventurers/dagger.bin
+          staff.gltf assets/gear/kaykit-adventurers/staff.gltf
+          staff.bin assets/gear/kaykit-adventurers/staff.bin
+          shield_round.gltf assets/gear/kaykit-adventurers/shield_round.gltf
+          shield_round.bin assets/gear/kaykit-adventurers/shield_round.bin
+          shield_square.gltf assets/gear/kaykit-adventurers/shield_square.gltf
+          shield_square.bin assets/gear/kaykit-adventurers/shield_square.bin
+          knight_texture.png assets/gear/kaykit-adventurers/knight_texture.png
+          barbarian_texture.png assets/gear/kaykit-adventurers/barbarian_texture.png
+          rogue_texture.png assets/gear/kaykit-adventurers/rogue_texture.png
+          mage_texture.png assets/gear/kaykit-adventurers/mage_texture.png
+          LIST
+          curl -fsSL --retry 3 -o js/gear-vendor/loaders/GLTFLoader.js 'https://unpkg.com/three@0.160.1/examples/jsm/loaders/GLTFLoader.js'
+          curl -fsSL --retry 3 -o js/gear-vendor/utils/BufferGeometryUtils.js 'https://unpkg.com/three@0.160.1/examples/jsm/utils/BufferGeometryUtils.js'
+          echo "downloaded $(find assets/gear -type f ! -name CREDITS.md ! -name manifest.json | wc -l) model files"
+      - name: Verify files
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, os, glob
+          models = sorted(p for p in glob.glob("assets/gear/**/*", recursive=True) if p.endswith((".glb", ".gltf")))
+          total = sum(os.path.getsize(p) for p in glob.glob("assets/gear/**/*", recursive=True) if os.path.isfile(p) and not p.endswith(("CREDITS.md", "manifest.json")))
+          total += os.path.getsize("js/gear-vendor/loaders/GLTFLoader.js") + os.path.getsize("js/gear-vendor/utils/BufferGeometryUtils.js")
+          assert len(models) == 96, len(models)
+          assert total == 4520559, total
+          bad = 0
+          for f in glob.glob("assets/gear/**/*.gltf", recursive=True):
+              j = json.load(open(f, encoding="utf-8-sig"))
+              for x in j.get("images", []) + j.get("buffers", []):
+                  u = x.get("uri", "")
+                  if u and not u.startswith("data:") and not os.path.exists(os.path.join(os.path.dirname(f), u)):
+                      print("missing reference", f, u); bad += 1
+          assert bad == 0, bad
+          print("OK:", len(models), "models,", total, "bytes")
+          PY
+      - name: Write credits and manifest
+        run: |
+          python3 - <<'PY'
+          import os, glob, json, struct
+          SRC = [
+           ('quaternius-rpg', 'Ultimate RPG Pack', 'Quaternius', 'https://quaternius.com/packs/ultimaterpg.html', 'https://github.com/trebeljahr/quaternius-showcase/tree/main/public/glb/rpg_items_pack', 'Flat material colours, no image texture.'),
+           ('quaternius-weapons', 'Modular Weapons Pack', 'Quaternius', 'https://quaternius.com/packs/medievalweapons.html', 'https://github.com/trebeljahr/quaternius-showcase/tree/main/public/glb/medieval_weapons_pack', 'Flat material colours, no image texture.'),
+           ('kaykit-fantasy-weapons', 'Fantasy Weapons Bits', 'Kay Lousberg (KayKit)', 'https://kaylousberg.itch.io/', 'https://github.com/GeorgeQLe/assets-kaykit-3d-props/tree/main/assets/kaykit/fantasy-weapons-bits-1.0/Assets/gltf', 'Texture atlas weapons_bits_texture.png shared by all files. Keep the mixed-case .bin names that each .gltf refers to.'),
+           ('kaykit-dungeon', 'Dungeon Remastered', 'Kay Lousberg (KayKit)', 'https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0', 'https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0/tree/main/addons/kaykit_dungeon_remastered/Assets/gltf', 'Self-contained .glb with the texture embedded.'),
+           ('kaykit-adventurers', 'Adventurers Character Pack', 'Kay Lousberg (KayKit)', 'https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0', 'https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/tree/main/addons/kaykit_character_pack_adventures/Assets/gltf', 'Texture maps knight_texture.png, rogue_texture.png, mage_texture.png and barbarian_texture.png.'),
+          ]
+          MANIFEST = []
+          def inspect(p):
+              size = os.path.getsize(p)
+              if p.endswith('.glb'):
+                  b = open(p, 'rb').read(); off = 12; j = None
+                  while off < len(b):
+                      clen, ctype = struct.unpack('<I4s', b[off:off + 8])
+                      if ctype == b'JSON': j = json.loads(b[off + 8:off + 8 + clen])
+                      off += 8 + clen
+              else:
+                  j = json.load(open(p, encoding='utf-8-sig'))
+              tris = 0
+              for m in j.get('meshes', []):
+                  for pr in m.get('primitives', []):
+                      idx = pr.get('indices')
+                      tris += (j['accessors'][idx]['count'] if idx is not None else j['accessors'][pr['attributes']['POSITION']]['count']) // 3
+              return size, tris
+          out = ['# Gear, pickup and treasure model credits', '',
+           'All files in `assets/gear/` are CC0 1.0 Universal (public domain dedication). CC0 lets anyone use, change and share the files in a public or commercial project without asking. Credit is not required; it is given here to thank the authors.', '',
+           'These files are **not used by the game yet**. They are only shown in `gear-models.html`.', '',
+           '## Sources', '',
+           '| Folder | Pack | Author | License | Pack page | Files taken from | Textures |', '| --- | --- | --- | --- | --- | --- | --- |']
+          for folder, pack, author, page, files, tex in SRC:
+              out.append('| `assets/gear/%s/` | %s | %s | CC0 1.0 | %s | %s | %s |' % (folder, pack, author, page, files, tex))
+          out += ['', 'Notes:', '',
+           '- The Quaternius `.glb` files come from the fan-made mirror `trebeljahr/quaternius-showcase`. The models are Quaternius CC0 models; that repo\'s MIT license covers only its viewer code.',
+           '- No file is rigged or animated. All are static props (0 skins, 0 animations).',
+           '- All materials are in plain glTF. No external script or add-on is needed beyond Three.js and GLTFLoader.',
+           '- `assets/gear/manifest.json` is generated from the files in this folder and lists [path, file bytes including textures and .bin, has image texture, triangles] for `gear-models.html`.', '', '## Files', '',
+           '| File | Pack | Author | License | Size | Image texture map | Triangles | Source page |', '| --- | --- | --- | --- | ---: | --- | ---: | --- |']
+          total = 0
+          for folder, pack, author, page, files, tex in SRC:
+              for p in sorted(glob.glob('assets/gear/%s/*' % folder)):
+                  if p.endswith(('CREDITS.md', '.bin', '.json', '.png')): continue
+                  size, tris = inspect(p); total += size
+                  has = 'none (material colour)' if folder.startswith('quaternius') else 'yes'
+                  MANIFEST.append([p, size, 0 if folder.startswith('quaternius') else 1, tris])
+                  out.append('| `%s` | %s: %s | %s | CC0 1.0 | %.1f KB | %s | %d | %s |' % (p, pack, os.path.basename(p).rsplit('.', 1)[0], author, size / 1024.0, has, tris, page))
+          out += ['', 'Total: 96 models and 130 files, about %.1f MB (texture maps included).' % (total / 1048576.0), '']
+          open('assets/gear/CREDITS.md', 'w').write('\n'.join(out) + '\n')
+          open('assets/gear/manifest.json', 'w').write(json.dumps(MANIFEST, separators=(',', ':')))
+          print('credits written, %d models, %.2f MB' % (len(MANIFEST), total / 1048576.0))
+          PY
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/gear js/gear-vendor
+          if git diff --cached --quiet; then echo "already present"; else git commit -m "Add CC0 gear, pickup and treasure models with vendored GLTFLoader"; fi
+          git pull --rebase origin main || true
+          git push
