@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bladebound — Monster model test bench</title>
+  <link rel="icon" href="data:,">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #080b14; color: #eef1f7; font-family: "Avenir Next", "Segoe UI", Arial, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+    #bench-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+    #panel {
+      position: fixed; top: 8px; left: 8px; width: min(320px, calc(100vw - 16px));
+      max-height: calc(100vh - 64px); overflow-y: auto; -webkit-overflow-scrolling: touch;
+      padding: 10px 10px 12px; border-radius: 12px; background: rgba(10, 14, 24, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+      font-size: 11.5px; line-height: 1.32; z-index: 5;
+    }
+    #panel h1 { margin: 0 0 2px; font-size: 13px; letter-spacing: 0.06em; color: #ffe3a3; padding-right: 46px; }
+    #panel-toggle { position: absolute; top: 6px; right: 6px; padding: 4px 8px; border-radius: 8px; font: inherit; font-size: 10.5px; font-weight: 700; color: #ffe3a3; background: rgba(31, 39, 58, 0.92); border: 1px solid rgba(255, 255, 255, 0.14); cursor: pointer; }
+    #panel.is-min { max-height: none; overflow: visible; width: auto; padding: 5px 6px; }
+    #panel.is-min > :not(#panel-toggle) { display: none; }
+    #panel.is-min #panel-toggle { position: static; display: block; }
+    #panel p { margin: 0 0 8px; color: #9aa3b5; font-size: 10.5px; }
+    #panel h2 { margin: 9px 0 4px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #f2bf5b; }
+    .row { display: flex; flex-wrap: wrap; gap: 4px; }
+    .row button {
+      flex: 1 1 auto; min-height: 28px; padding: 4px 8px; border-radius: 8px; font: inherit; font-weight: 600; font-size: 11px;
+      color: #eef1f7; background: rgba(31, 39, 58, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); cursor: pointer; touch-action: manipulation;
+    }
+    .row button:active { transform: scale(0.96); }
+    .row button.is-on { background: rgba(242, 191, 91, 0.22); border-color: rgba(242, 191, 91, 0.7); color: #ffe3a3; }
+    #model-list button { flex: 1 1 46%; text-align: left; }
+    #model-list button small { display: block; font-weight: 400; font-size: 9.5px; color: #9aa3b5; }
+    #model-list button.is-on small { color: #d9c08a; }
+    #model-list button.is-bad { opacity: 0.55; }
+    #info { margin-top: 8px; padding: 7px 8px; border-radius: 8px; background: rgba(8, 11, 20, 0.7); border: 1px solid rgba(255, 255, 255, 0.08); font: 600 10.5px/1.5 ui-monospace, Menlo, Consolas, monospace; color: #bfe3ff; white-space: pre-wrap; word-break: break-word; }
+    #info b { color: #ffe3a3; }
+    #stats {
+      position: fixed; left: 8px; bottom: 8px; right: 8px; padding: 6px 10px; border-radius: 10px;
+      background: rgba(8, 11, 20, 0.86); border: 1px solid rgba(255, 255, 255, 0.09);
+      font: 600 10.5px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #bfe3ff; z-index: 6;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    #stats b { color: #ffe3a3; }
+    @media (max-width: 520px) {
+      #panel { width: calc(100vw - 16px); max-height: 40vh; font-size: 11px; }
+      #panel.is-min { width: auto; }
+    }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "./js/vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="bench-canvas" aria-label="Monster model test scene"></canvas>
+
+  <div id="panel">
+    <button id="panel-toggle" type="button" aria-label="Show or hide the test controls">Hide</button>
+    <h1>BLADEBOUND · MONSTER MODELS</h1>
+    <p>Rigged low-poly GLB/glTF models with textures and bone animation. All CC0. Tap a name to zoom in.</p>
+
+    <h2>Models</h2>
+    <div class="row" id="model-list"></div>
+
+    <h2>Animation clip</h2>
+    <div class="row" id="clip-list"></div>
+
+    <h2>View</h2>
+    <div class="row">
+      <button type="button" id="btn-all">Show all</button>
+      <button type="button" id="btn-pause">Pause</button>
+      <button type="button" id="btn-restart">Restart clip</button>
+    </div>
+
+    <div id="info">loading models…</div>
+  </div>
+
+  <div id="stats">booting…</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from './js/vendor/addons/loaders/GLTFLoader.js';
+
+    const BASE = './assets/monsters/';
+    const SHARED = ['rig_medium_general.glb', 'rig_medium_movement_basic.glb'];
+
+    // Monster roster. "shared" models carry no clips of their own: they use the
+    // KayKit Rig_Medium animation library (same bone names, applied by AnimationMixer).
+    const ROSTER = [
+      { id: 'slime', name: 'Slime', file: 'slime.glb', h: 0.7, picks: ['IDLE', 'ROAM', 'Attack'] },
+      { id: 'skeleton', name: 'Skeleton', file: 'skeleton_minion.glb', h: 1.75, shared: true, picks: ['Idle_A', 'Walking_A', 'Running_A', 'Death_A', 'Hit_A'] },
+      { id: 'bat', name: 'Bat', file: 'bat.glb', h: 0.55, picks: ['Flying', 'Bite_Front', 'HitRecieve', 'Death'] },
+      { id: 'sentinel', name: 'Brass Sentinel', file: 'black_knight.glb', h: 2.3, shared: true, picks: ['Idle_A', 'Walking_A', 'Running_A', 'Hit_A', 'Death_A'] },
+      { id: 'imp', name: 'Cinder Imp', file: 'blue_demon.gltf', h: 1.25, picks: ['Idle', 'Run', 'Walk', 'Punch', 'HitReact', 'Death'] },
+      { id: 'chanter', name: 'Hex Chanter', file: 'skeleton_mage.glb', h: 1.85, shared: true, picks: ['Idle_B', 'Walking_A', 'Interact', 'Throw', 'Death_A'] },
+      { id: 'warden', name: 'Bone Warden', file: 'skeleton_golem.glb', h: 2.25, shared: true, picks: ['Idle_A', 'Walking_A', 'Running_A', 'Hit_B', 'Death_B'] },
+      { id: 'king', name: 'Hollow King', file: 'necromancer.glb', h: 2.4, shared: true, picks: ['Idle_B', 'Walking_A', 'Throw', 'Interact', 'Death_A'] },
+      { id: 'spider', name: 'Spider', file: 'spider.glb', h: 0.55, picks: ['SpiderArmature|Spider_Idle', 'SpiderArmature|Spider_Walk', 'SpiderArmature|Spider_Attack', 'SpiderArmature|Spider_Death'] },
+      { id: 'rat', name: 'Rat', file: 'rat.glb', h: 0.45, picks: ['RatArmature|Rat_Idle', 'RatArmature|Rat_Run', 'RatArmature|Rat_Attack', 'RatArmature|Rat_Death'] },
+      { id: 'ghost', name: 'Ghost', file: 'ghost.glb', h: 1.8, picks: ['idle', 'walk', 'run', 'attack_1', 'death'] },
+      { id: 'wolf', name: 'Wolf', file: 'wolf.glb', h: 0.95, picks: ['Idle', 'Walking'] },
+      { id: 'werewolf', name: 'Werewolf', file: 'werewolf.glb', h: 2.1, shared: true, picks: ['Idle_A', 'Walking_A', 'Running_A', 'Hit_A'] },
+      { id: 'orc', name: 'Orc Raider', file: 'orc_raider.glb', h: 2.0, shared: true, picks: ['Idle_A', 'Walking_A', 'Running_A', 'Hit_A'] },
+      { id: 'demon', name: 'Demon (alt brute)', file: 'demon.gltf', h: 2.3, picks: ['Idle', 'Walk', 'Run', 'Punch', 'Weapon', 'Death'] }
+    ];
+
+    const canvas = document.getElementById('bench-canvas');
+    const statsEl = document.getElementById('stats');
+    const infoEl = document.getElementById('info');
+    const modelListEl = document.getElementById('model-list');
+    const clipListEl = document.getElementById('clip-list');
+    const panelEl = document.getElementById('panel');
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x080b14);
+    scene.fog = new THREE.Fog(0x080b14, 20, 44);
+
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 120);
+
+    scene.add(new THREE.HemisphereLight(0xa6c4ff, 0x2c1b26, 1.35));
+    const key = new THREE.DirectionalLight(0xffe0b8, 2.4);
+    key.position.set(-5, 10, 7);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -12; key.shadow.camera.right = 12;
+    key.shadow.camera.top = 12; key.shadow.camera.bottom = -12;
+    key.shadow.camera.far = 40;
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0x7fa8ff, 1.0);
+    rim.position.set(6, 4, -7);
+    scene.add(rim);
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x232a3c, roughness: 0.95 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+    const grid = new THREE.GridHelper(60, 60, 0x46506a, 0x1c2334);
+    grid.position.y = 0.012;
+    scene.add(grid);
+
+    const PED_H = 0.16;
+    const pedGeo = new THREE.CylinderGeometry(0.85, 1.0, PED_H, 16);
+    const pedMat = new THREE.MeshStandardMaterial({ color: 0x525c74, roughness: 0.85 });
+
+    const COLS = 4;
+    const SPACING_X = 3.9;
+    const SPACING_Z = 4.0;
+
+    function slot(i) {
+      const row = Math.floor(i / COLS), col = i % COLS;
+      return new THREE.Vector3((col - (COLS - 1) / 2) * SPACING_X, 0, (row - 1.5) * SPACING_Z);
+    }
+
+    const state = {
+      ready: false, paused: false, active: 0, view: 'one',
+      models: [], pedestals: [], sharedClips: [],
+      camPos: new THREE.Vector3(0, 3, 8), camLook: new THREE.Vector3(0, 1, 0),
+      camPosTarget: new THREE.Vector3(0, 3, 8), camLookTarget: new THREE.Vector3(0, 1, 0)
+    };
+
+    function resize() {
+      const w = window.innerWidth, h = window.innerHeight;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      if (state.view === 'all') frameAll(false);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function fmtKB(bytes) { return bytes == null ? '?' : (bytes / 1024).toFixed(bytes > 102400 ? 0 : 1) + ' KB'; }
+
+    function triCount(root) {
+      let tris = 0;
+      root.traverse((o) => {
+        if (!o.isMesh || !o.geometry) return;
+        const g = o.geometry;
+        tris += g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+      });
+      return Math.round(tris);
+    }
+
+    async function fileSize(url) {
+      try {
+        let r = await fetch(url, { method: 'HEAD' });
+        const n = r.headers.get('content-length');
+        if (n) return Number(n);
+        r = await fetch(url);
+        return (await r.arrayBuffer()).byteLength;
+      } catch (e) { return null; }
+    }
+
+    function addMaterialsFix(root) {
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        if (o.isSkinnedMesh) o.frustumCulled = false;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (!m) continue;
+          if ('envMapIntensity' in m) m.envMapIntensity = 0.6;
+          m.needsUpdate = true;
+        }
+      });
+    }
+
+    function frameOne(instant) {
+      const m = state.models[state.active];
+      if (!m) return;
+      const p = m.group.position;
+      const h = m.entry.h;
+      // On a phone the panel covers the top part, so stand further back and
+      // aim a little higher, which puts the monster in the lower half of the screen.
+      const narrow = camera.aspect < 0.8;
+      const dist = Math.max(2.3, h * 1.55) * (narrow ? 2.0 : 1);
+      const lift = narrow ? dist * 0.23 : 0;
+      state.camPosTarget.set(p.x + (narrow ? 0 : dist * 0.18), PED_H + h * 0.72 + lift, p.z + dist);
+      state.camLookTarget.set(p.x, PED_H + h * 0.5 + lift, p.z);
+      state.view = 'one';
+      // Only the chosen model is drawn in close-up view (cheap on phones).
+      state.models.forEach((mm, i) => { mm.group.visible = i === state.active; if (state.pedestals[i]) state.pedestals[i].visible = i === state.active; });
+      if (instant) { state.camPos.copy(state.camPosTarget); state.camLook.copy(state.camLookTarget); }
+    }
+
+    function frameAll(instant) {
+      state.view = 'all';
+      const narrow = camera.aspect < 0.8;
+      state.camPosTarget.set(0, narrow ? 32 : 18, narrow ? 50 : 28);
+      state.camLookTarget.set(narrow ? 0 : -2.4, narrow ? 8.2 : 0.9, 0.4);
+      state.models.forEach((mm, i) => { mm.group.visible = true; if (state.pedestals[i]) state.pedestals[i].visible = true; });
+      if (instant) { state.camPos.copy(state.camPosTarget); state.camLook.copy(state.camLookTarget); }
+    }
+
+    function setClip(m, clipName) {
+      if (!m || !m.mixer) return;
+      const clip = m.clips.find((c) => c.name === clipName) || m.clips[0];
+      if (!clip) return;
+      m.mixer.stopAllAction();
+      const action = m.mixer.clipAction(clip);
+      action.reset();
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      action.play();
+      m.currentClip = clip.name;
+      m.clipSwitchAt = performance.now();
+      renderClipButtons();
+      renderInfo();
+    }
+
+    function renderClipButtons() {
+      const m = state.models[state.active];
+      clipListEl.innerHTML = '';
+      if (!m || !m.clips.length) {
+        clipListEl.innerHTML = '<span style="color:#9aa3b5;font-size:10.5px">no clips</span>';
+        return;
+      }
+      const names = m.clips.map((c) => c.name);
+      const wanted = m.entry.picks.filter((n) => names.includes(n));
+      const shown = (wanted.length ? wanted : names).slice(0, 10);
+      for (const n of shown) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = n.replace(/^.*\|/, '');
+        b.title = n;
+        if (n === m.currentClip) b.classList.add('is-on');
+        b.addEventListener('click', () => setClip(m, n));
+        clipListEl.appendChild(b);
+      }
+    }
+
+    function renderModelButtons() {
+      modelListEl.innerHTML = '';
+      state.models.forEach((m, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.id = m.entry.id;
+        const size = m.bytes != null ? fmtKB(m.bytes) : '?';
+        b.innerHTML = `${m.entry.name}<small>${m.error ? 'failed to load' : `${m.tris} tris · ${size} · ${m.clips.length} clips`}</small>`;
+        if (i === state.active) b.classList.add('is-on');
+        if (m.error) b.classList.add('is-bad');
+        b.addEventListener('click', () => selectModel(i));
+        modelListEl.appendChild(b);
+      });
+    }
+
+    function renderInfo() {
+      const m = state.models[state.active];
+      if (!m) { infoEl.textContent = 'no model'; return; }
+      if (m.error) { infoEl.textContent = `${m.entry.name}\nFAILED: ${m.error}`; return; }
+      const clipNames = m.clips.map((c) => c.name);
+      const short = clipNames.length > 12 ? clipNames.slice(0, 12).join(', ') + ` … (+${clipNames.length - 12})` : clipNames.join(', ');
+      infoEl.innerHTML =
+        `<b>${m.entry.name}</b>  (${m.entry.file})\n` +
+        `<b>triangles</b> ${m.tris}   <b>file</b> ${fmtKB(m.bytes)}\n` +
+        `<b>rigged</b> ${m.rigged ? 'yes (SkinnedMesh)' : 'no'}   <b>clips</b> ${m.clips.length}${m.shared ? ' (shared rig library)' : ''}\n` +
+        `<b>now playing</b> ${m.currentClip || '-'}\n` +
+        `<b>clips</b> ${short || '(none)'}`;
+    }
+
+    function selectModel(i) {
+      if (!state.models[i]) return;
+      state.active = i;
+      frameOne(false);
+      renderModelButtons();
+      renderClipButtons();
+      renderInfo();
+    }
+
+    function markReady() {
+      state.ready = true;
+      document.getElementById('stats').innerHTML = '<b>loaded</b> ' + state.models.filter((m) => !m.error).length + '/' + ROSTER.length + ' models';
+    }
+
+    async function boot() {
+      const loader = new GLTFLoader();
+
+      // Shared KayKit Rig_Medium animation library (clips only, no meshes needed).
+      for (const f of SHARED) {
+        try {
+          const g = await loader.loadAsync(BASE + f);
+          state.sharedClips.push(...g.animations);
+        } catch (e) {
+          console.warn('shared rig failed', f, e);
+        }
+      }
+
+      for (let i = 0; i < ROSTER.length; i++) {
+        const entry = ROSTER[i];
+        const url = BASE + entry.file;
+        const m = { entry, group: new THREE.Group(), tris: 0, bytes: null, clips: [], rigged: false, shared: !!entry.shared, mixer: null, currentClip: null, error: null };
+        state.models.push(m);
+        const pos = slot(i);
+        m.group.position.copy(pos);
+        scene.add(m.group);
+
+        const ped = new THREE.Mesh(pedGeo, pedMat);
+        ped.position.set(pos.x, PED_H / 2, pos.z);
+        ped.castShadow = true; ped.receiveShadow = true;
+        ped.visible = false;
+        state.pedestals[i] = ped;
+        scene.add(ped);
+
+        try {
+          const [gltf, bytes] = await Promise.all([loader.loadAsync(url), fileSize(url)]);
+          m.bytes = bytes;
+          const src = gltf.scene;
+          addMaterialsFix(src);
+
+          // Normalize: target height for the game, feet on the pedestal.
+          const box = new THREE.Box3().setFromObject(src);
+          const size = box.getSize(new THREE.Vector3());
+          const scale = size.y > 0.001 ? entry.h / size.y : 1;
+          src.scale.setScalar(scale);
+          src.updateMatrixWorld(true);
+          const box2 = new THREE.Box3().setFromObject(src);
+          const center = box2.getCenter(new THREE.Vector3());
+          src.position.x -= center.x;
+          src.position.z -= center.z;
+          src.position.y -= box2.min.y;
+          src.position.y += PED_H;
+
+          m.group.add(src);
+          m.tris = triCount(src);
+          let hasSkin = false;
+          src.traverse((o) => { if (o.isSkinnedMesh) hasSkin = true; });
+          m.rigged = hasSkin;
+
+          m.clips = m.shared ? state.sharedClips.slice() : gltf.animations.slice();
+          if (m.clips.length) {
+            m.mixer = new THREE.AnimationMixer(src);
+            const first = entry.picks.find((n) => m.clips.some((c) => c.name === n)) || m.clips[0].name;
+            setClipQuiet(m, first);
+          }
+        } catch (e) {
+          m.error = String(e && e.message ? e.message : e);
+          console.error('model failed', entry.id, e);
+        }
+        renderModelButtons();
+        renderInfo();
+      }
+
+      state.active = 0;
+      frameOne(true);
+      renderModelButtons();
+      renderClipButtons();
+      renderInfo();
+      markReady();
+    }
+
+    function setClipQuiet(m, clipName) {
+      const clip = m.clips.find((c) => c.name === clipName) || m.clips[0];
+      if (!clip) return;
+      m.mixer.stopAllAction();
+      const action = m.mixer.clipAction(clip);
+      action.reset().play();
+      m.currentClip = clip.name;
+    }
+
+    // ---- UI wiring
+    const panelToggle = document.getElementById('panel-toggle');
+    panelToggle.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const min = panelEl.classList.toggle('is-min');
+      panelToggle.textContent = min ? 'Models' : 'Hide';
+    });
+    document.getElementById('btn-all').addEventListener('click', () => { frameAll(false); renderModelButtons(); });
+    document.getElementById('btn-restart').addEventListener('click', () => {
+      const m = state.models[state.active];
+      if (m) setClip(m, m.currentClip);
+    });
+    const pauseBtn = document.getElementById('btn-pause');
+    pauseBtn.addEventListener('click', () => {
+      state.paused = !state.paused;
+      pauseBtn.textContent = state.paused ? 'Play' : 'Pause';
+      pauseBtn.classList.toggle('is-on', state.paused);
+    });
+
+    // ---- loop
+    let last = performance.now();
+    let frames = 0, fps = 0, fpsAt = last;
+    function frame(now) {
+      requestAnimationFrame(frame);
+      let dt = (now - last) / 1000;
+      last = now;
+      if (!Number.isFinite(dt) || dt <= 0) dt = 0.016;
+      dt = Math.min(0.05, dt);
+
+      if (!state.paused) {
+        for (const m of state.models) if (m.mixer) m.mixer.update(dt);
+      }
+
+      // Gentle camera glide.
+      state.camPos.lerp(state.camPosTarget, 1 - Math.exp(-6 * dt));
+      state.camLook.lerp(state.camLookTarget, 1 - Math.exp(-6 * dt));
+      camera.position.copy(state.camPos);
+      camera.lookAt(state.camLook);
+
+      renderer.render(scene, camera);
+
+      frames++;
+      if (now - fpsAt >= 500) { fps = Math.round((frames * 1000) / (now - fpsAt)); frames = 0; fpsAt = now; }
+      if (frames % 8 === 0 && state.models.length) {
+        const ok = state.models.filter((m) => !m.error);
+        const tris = ok.reduce((s, m) => s + m.tris, 0);
+        const m = state.models[state.active];
+        statsEl.innerHTML =
+          `<b>models</b> ${ok.length}/${ROSTER.length}  <b>tris shown</b> ${tris}  <b>fps</b> ${fps}  ` +
+          `<b>active</b> ${m ? m.entry.name : '-'} · ${m && m.currentClip ? m.currentClip : '-'}  <b>view</b> ${state.view}`;
+      }
+    }
+    requestAnimationFrame(frame);
+
+    // Test hook.
+    window.__monsterTest = {
+      get ready() { return state.ready; },
+      models: () => state.models.map((m, i) => ({
+        id: m.entry.id, name: m.entry.name, file: m.entry.file, tris: m.tris, bytes: m.bytes,
+        rigged: m.rigged, shared: m.shared, clips: m.clips.map((c) => c.name), current: m.currentClip, error: m.error, slot: i
+      })),
+      select: (id) => { const i = state.models.findIndex((m) => m.entry.id === id); if (i >= 0) selectModel(i); return i; },
+      play: (clip) => { const m = state.models[state.active]; if (m) setClip(m, clip); return m ? m.currentClip : null; },
+      all: () => frameAll(false),
+      bones: (n = 6) => {
+        const m = state.models[state.active];
+        if (!m) return [];
+        const out = [];
+        m.group.traverse((o) => {
+          if (o.isBone && out.length < n) {
+            o.updateWorldMatrix(true, false);
+            const e = o.matrixWorld.elements;
+            out.push([o.name, +e[12].toFixed(3), +e[13].toFixed(3), +e[14].toFixed(3), +o.quaternion.x.toFixed(4), +o.quaternion.w.toFixed(4)]);
+          }
+        });
+        return out;
+      },
+      fps: () => fps,
+      bindings: () => {
+        const m = state.models[state.active];
+        if (!m || !m.mixer) return [];
+        const act = m.mixer._actions.find((a) => a.isRunning()) || m.mixer._actions[0];
+        if (!act) return [];
+        return (act._propertyBindings || []).slice(0, 6).map((pb) => {
+          const b = pb.binding;
+          return { path: b.path, parsedNode: b.parsedPath && b.parsedPath.nodeName, node: b.node && b.node.name, nodeType: b.node && b.node.type, useCount: pb.useCount, bindingType: b.bindingType };
+        });
+      },
+      mixer: () => {
+        const m = state.models[state.active];
+        if (!m || !m.mixer) return null;
+        return { time: +m.mixer.time.toFixed(2), actions: m.mixer._actions.map((a) => ({ clip: a._clip.name, running: a.isRunning(), weight: a.getEffectiveWeight(), time: +a.time.toFixed(2) })) };
+      },
+      tracks: (clipName) => {
+        const m = state.models[state.active];
+        if (!m) return [];
+        const c = m.clips.find((x) => x.name === clipName) || m.clips[0];
+        return c ? { name: c.name, duration: c.duration, tracks: c.tracks.slice(0, 8).map((t) => t.name) } : null;
+      }
+    };
+
+    boot().catch((e) => {
+      console.error(e);
+      infoEl.textContent = 'boot failed: ' + e;
+      document.getElementById('stats').textContent = 'boot failed: ' + e;
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+name: Fetch monster models (one-off)
+
+# One-off helper: the chat sandbox has no git push credentials, so this workflow
+# downloads the CC0 monster files and the vendored Three.js addons from their
+# original public sources, checks their SHA-256 hashes, commits them, and then
+# removes itself. Safe to delete after it runs.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/fetch-monster-assets.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download files from public sources
+        run: |
+          set -euo pipefail
+          mkdir -p assets/monsters/props js/vendor/addons/loaders js/vendor/addons/utils
+          dl() { curl -fsSL --retry 4 --retry-delay 3 -o "$2" "$1"; }
+
+          KAYKIT=https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/main/addons/kaykit_character_pack_skeletons/Assets/gltf
+          MIRROR="https://raw.githubusercontent.com/GeorgeQLe/assets-kaykit-3d-characters/main/assets/kaykit"
+
+          dl "$MIRROR/skeletons-1.1/characters/gltf/Skeleton_Minion.glb" assets/monsters/skeleton_minion.glb
+          dl "$MIRROR/skeletons-1.1/characters/gltf/Skeleton_Mage.glb" assets/monsters/skeleton_mage.glb
+          dl "$MIRROR/skeletons-1.1/characters/gltf/Necromancer.glb" assets/monsters/necromancer.glb
+          dl "$MIRROR/skeletons-1.1/characters/gltf/Skeleton_Golem.glb" assets/monsters/skeleton_golem.glb
+          dl "$MIRROR/mystery-monthly-series-5/3%20-%20September%202024%20-%20Black%20Knight/characters/BlackKnight.glb" assets/monsters/black_knight.glb
+          dl "$MIRROR/mystery-monthly-series-4/1%20-%20July%202023%20-%20Orc%20Raider/character/OrcRaider.glb" assets/monsters/orc_raider.glb
+          dl "$MIRROR/mystery-monthly-series-4/4%20-%20October%202023%20-%20Werewolf/characters/gltf/Werewolf_Wolf.glb" assets/monsters/werewolf.glb
+          dl "$MIRROR/skeletons-1.1/Animations/gltf/Rig_Medium/Rig_Medium_General.glb" assets/monsters/rig_medium_general.glb
+          dl "$MIRROR/skeletons-1.1/Animations/gltf/Rig_Medium/Rig_Medium_MovementBasic.glb" assets/monsters/rig_medium_movement_basic.glb
+
+          for f in Skeleton_Shield_Large_A.gltf Skeleton_Shield_Large_A.bin Skeleton_Axe.gltf Skeleton_Axe.bin Skeleton_Blade.gltf Skeleton_Blade.bin skeleton_texture.png; do
+            dl "$KAYKIT/$f" "assets/monsters/props/$f"
+          done
+
+          OGA=https://raw.githubusercontent.com/oosawak/cc0-monsters/main/files/converted
+          dl "$OGA/fbx-blend-lowpoly-animated-slime/slime.glb" assets/monsters/slime.glb
+          dl "$OGA/textured-cute-monster-pack/bat.glb" assets/monsters/bat.glb
+          dl "$OGA/animated-animales-low-poly/wolf.glb" assets/monsters/wolf.glb
+
+          QSHOW=https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/easy_enemies_pack
+          dl "$QSHOW/Spider.glb" assets/monsters/spider.glb
+          dl "$QSHOW/Rat.glb" assets/monsters/rat.glb
+
+          DESCENT=https://raw.githubusercontent.com/511action/descent-3d-assets/main/models
+          dl "$DESCENT/BlueDemon.gltf" assets/monsters/blue_demon.gltf
+          dl "$DESCENT/Demon.gltf" assets/monsters/demon.gltf
+
+          dl "https://raw.githubusercontent.com/Vuena/free-game-assets-mega-starter-cc0/main/Monsters/GLB/Monsters/monster_03_ghost.glb" assets/monsters/ghost.glb
+
+          dl "https://unpkg.com/three@0.160.1/examples/jsm/loaders/GLTFLoader.js" js/vendor/addons/loaders/GLTFLoader.js
+          dl "https://unpkg.com/three@0.160.1/examples/jsm/utils/BufferGeometryUtils.js" js/vendor/addons/utils/BufferGeometryUtils.js
+
+      - name: Verify SHA-256 hashes
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'SUMS'
+          fb1a05446cbbbbb488609584337769a500848878df11005d3703704ec5d12b88  assets/monsters/slime.glb
+          d9f4103612dd0fe24440d20ae472e636cac182e6a869e4925c65272c6afe780a  assets/monsters/bat.glb
+          0ea57ab487a065eb5497105777dd0f627e5b8d72e44da5fdc1ef60c631063be2  assets/monsters/wolf.glb
+          71f92d89576403b10db38a572e86e54af09738147a096443bde6c1c932ea6ec3  assets/monsters/werewolf.glb
+          1976f68b5b47710d6edbe99cc9c0459a390cf067ad5443157e942be8a6ffab58  assets/monsters/skeleton_minion.glb
+          ed4f715cdab0d6f1c536ccbd301c4432ee99db7cddcccc555d3360da39fb446e  assets/monsters/skeleton_mage.glb
+          625bab7ea54ab1ae831b73e7dcd1eb05fdf1702a30d06a42be49d33c7aaf7942  assets/monsters/necromancer.glb
+          5012c8a8c3483c12ff9231ae8d03449e0d6dabe542967e2cb4d4ba9fb4234870  assets/monsters/skeleton_golem.glb
+          91cfdbfc7d9b8f541c5d50716eca8d4edae3dcda9b78c07422a9c0ac4919019d  assets/monsters/black_knight.glb
+          be86374970e9f89fdc75ac1049fd1c58ebdfef3de2e03869e4b714f1b4fe0528  assets/monsters/orc_raider.glb
+          9eb899fc619dff9a973669e0962452990c8ec44d4501dd41fe4f4fe5afd631f4  assets/monsters/blue_demon.gltf
+          9ce361b41a0e80d42a70f6325169b9c70a6e3304b8d856b8344a2b7f185067af  assets/monsters/demon.gltf
+          d759e35f6cf5adc7eb7e3f70135cd2a808787fc36337a523015592ba840ccd6d  assets/monsters/spider.glb
+          68f67077981102e957059fd00aaf3799e6867c269de900bd52c9f12cec1d5f56  assets/monsters/rat.glb
+          d4c10e7867680b51cf401a952834eacab08174b45d5f00e5290f450795469fc8  assets/monsters/ghost.glb
+          5f725c0f745f36078c7238968cd5c04843cbc6260689eb6e7f5e2bbd7ffdd7ad  assets/monsters/rig_medium_general.glb
+          11422afd50abf7e8c92ea107e2e0bc94abd38023d6d15f55ad580347efbfa29e  assets/monsters/rig_medium_movement_basic.glb
+          f994f9e1b3297961a2b27120adb81ccc61ef7a901586b584fa53fdba8b962cc7  assets/monsters/props/Skeleton_Axe.bin
+          44c8b65942cbb573c99dc14c2a188fad8c47e29ad9764d27b47e6f57bb7e4ebd  assets/monsters/props/Skeleton_Axe.gltf
+          ccf4f6642130d11650400fa649669ccdb784280eef235fac3a12a197cbc7debe  assets/monsters/props/Skeleton_Blade.bin
+          682a1df2eecb93dea35de628d6b93ca40d1b83586422356f3c1956741f2abf76  assets/monsters/props/Skeleton_Blade.gltf
+          06d975dbf7058088c0ad2cde1932e15435b5d374de3be21199a97d3be25d776d  assets/monsters/props/Skeleton_Shield_Large_A.bin
+          7844df0f1607259c45d01fd4f9d7bad03b5bfe50897a136831915fecff240a92  assets/monsters/props/Skeleton_Shield_Large_A.gltf
+          15741a25c53e04fa9bf3beac3bc0de442359404b1ff9be863b892cb551ad3657  assets/monsters/props/skeleton_texture.png
+          d073b438e6a07e1359741dd5d6c76c953420cc0d4fd84eb1bdde94315540e6a3  js/vendor/addons/loaders/GLTFLoader.js
+          9be041e96308775d00e2695cc607645b9a9b64fd7c0e759dd8f7c00a8d92becb  js/vendor/addons/utils/BufferGeometryUtils.js
+          SUMS
+
+      - name: Commit files and remove this workflow
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm --quiet .github/workflows/fetch-monster-assets.yml
+          git add assets/monsters js/vendor/addons
+          git commit -q -m "Add monster models (KayKit, Quaternius, OpenGameArt, Vuena; all CC0) and vendored GLTFLoader addons" -m "Test page: monster-models.html. Credits: assets/monsters/CREDITS.md. Nothing in the live game loads these files."
+          for i in 1 2 3 4 5; do
+            git pull --rebase --quiet origin main || true
+            if git push origin HEAD:main; then
+              echo "pushed on attempt $i"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "push failed after retries"
+          exit 1
