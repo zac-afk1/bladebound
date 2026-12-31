@@ -5,8 +5,9 @@
 //
 // API (exact contract):
 //   import { mountHeroPreview } from './hero-preview.js';
-//   const view = mountHeroPreview(containerEl, { classId: 'warrior' });
+//   const view = mountHeroPreview(containerEl, { classId: 'warrior', gear: state.equipped || null });
 //   view.setClass('mage');   // swap the body and weapon when the class changes
+//   view.setGear(gear);      // optional state.equipped object; null = plain class look
 //   view.setSpin(true);      // default true: slow turntable rotation; false = hold still
 //   view.setActive(true);    // true starts the render loop, false stops it
 //   view.dispose();          // stop loop, remove listeners, dispose renderer and model
@@ -40,6 +41,41 @@ const START_YAW = 0.72;        // slight three-quarter start, facing into the ke
 const DRAG_RAD_PER_PX = 0.011; // turntable turn per dragged pixel
 const TAP_SLOP = 7;            // px of movement still counted as a tap
 const MAX_DPR = 2;
+
+// Worn gear look per rarity. Kept local so the preview stays light; these match
+// the colours in js/loot.js. Unknown rarities fall back to the plain class look.
+const GEAR_SLOTS = ['weapon', 'armour', 'helm', 'ring'];
+const RARITY_LOOK = {
+  common: { main: 0xe9edf4, trim: 0xb9c2d0 },
+  uncommon: { main: 0x5fe085, trim: 0x39b85f },
+  rare: { main: 0x58a8ff, trim: 0x2f7de0 },
+  epic: { main: 0xcb7bff, trim: 0xffd166 },
+};
+const REST_BONES = ['spine_02', 'spine_03', 'upperarm_l', 'upperarm_r', 'Head', 'hand_r', 'hand_l'];
+
+/** Read state.equipped safely: null/undefined/junk = plain class look, never throw. */
+function readGearState(raw) {
+  try {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out = {};
+    for (const slot of GEAR_SLOTS) {
+      let item;
+      try { item = raw[slot]; } catch (e) { item = undefined; }
+      if (item === null || item === undefined) { out[slot] = { state: 'empty' }; continue; }
+      if (typeof item !== 'object' || Array.isArray(item)) { out[slot] = { state: 'invalid' }; continue; }
+      let rarity = null;
+      try { rarity = item.rarity; } catch (e) { rarity = null; }
+      if (typeof rarity !== 'string' || !Object.prototype.hasOwnProperty.call(RARITY_LOOK, rarity)) {
+        out[slot] = { state: 'invalid' };
+        continue;
+      }
+      out[slot] = { state: 'worn', rarity };
+    }
+    return out;
+  } catch (e) {
+    return null;
+  }
+}
 
 const liveViews = new Set();
 let readyHooked = false;
@@ -193,6 +229,15 @@ function createView(container, options) {
   let lastDpr = 0;
   const drag = { down: false, id: null, lastX: 0, lastY: 0, moved: 0 };
 
+  // Worn gear overlays. These own their geometries and materials, so the hero
+  // body and the shared hero-real.js palette are never changed.
+  let gearState = readGearState(opts.gear);
+  let gearRoots = [];
+  let gearGeos = new Set();
+  let gearMats = new Set();
+  let restBones = new Map();
+  const _gMat = new THREE.Matrix4();
+
   const uid = 'hp' + (++uidSeq).toString(36);
   ensureCss();
 
@@ -325,6 +370,8 @@ function createView(container, options) {
 
   function dropModel() {
     attackAction = null;
+    try { clearGearOverlay(); } catch (e) { /* ignore */ }
+    restBones = new Map();
     if (mixer) {
       try { mixer.removeEventListener('finished', onFinished); } catch (e) { /* ignore */ }
     }
@@ -340,6 +387,225 @@ function createView(container, options) {
     try { if (old.parent) old.parent.remove(old); } catch (e) { /* ignore */ }
   }
 
+  // ---- worn gear overlays (preview-private geometry + materials only)
+  function clearGearOverlay() {
+    for (const entry of gearRoots) {
+      try { if (entry && entry.parent && entry.group) entry.parent.remove(entry.group); } catch (e) { /* ignore */ }
+    }
+    gearRoots = [];
+    for (const g of gearGeos) { try { g.dispose(); } catch (e) { /* ignore */ } }
+    for (const m of gearMats) {
+      try { if (m.map && typeof m.map.dispose === 'function') m.map.dispose(); } catch (e) { /* ignore */ }
+      try { m.dispose(); } catch (e) { /* ignore */ }
+    }
+    gearGeos = new Set();
+    gearMats = new Set();
+  }
+
+  function updateGearAttrs() {
+    try {
+      if (!gearState) {
+        root.setAttribute('data-gear', 'plain');
+        root.removeAttribute('data-weapon');
+        return;
+      }
+      const parts = [];
+      for (const slot of GEAR_SLOTS) {
+        if (gearState[slot] && gearState[slot].state === 'worn') parts.push(`${slot}:${gearState[slot].rarity}`);
+      }
+      root.setAttribute('data-gear', parts.length ? parts.join(' ') : 'none');
+      const w = gearState.weapon;
+      root.setAttribute('data-weapon', w && w.state === 'worn' ? 'worn' : (w && w.state === 'empty' ? 'hidden' : 'plain'));
+    } catch (e) { /* attributes are optional */ }
+  }
+
+  function captureRestBones() {
+    restBones = new Map();
+    if (!model || !pivot) return;
+    const prevYaw = pivot.rotation.y;
+    try {
+      pivot.rotation.y = 0;
+      pivot.updateMatrixWorld(true);
+      for (const name of REST_BONES) {
+        const bone = model.getObjectByName(name);
+        if (!bone) continue;
+        bone.updateWorldMatrix(true, false);
+        restBones.set(name, bone.matrixWorld.clone());
+      }
+    } catch (e) {
+      restBones = new Map();
+    } finally {
+      try { pivot.rotation.y = prevYaw; pivot.updateMatrixWorld(true); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function ownGeo(geo) { gearGeos.add(geo); return geo; }
+
+  function makeLook(rarity) {
+    const look = RARITY_LOOK[rarity];
+    if (!look) return null;
+    const main = new THREE.MeshLambertMaterial({ color: look.main, emissive: look.main, emissiveIntensity: 0.85, flatShading: true });
+    const trim = new THREE.MeshLambertMaterial({ color: look.trim, emissive: look.trim, emissiveIntensity: 0.6, flatShading: true });
+    const steel = new THREE.MeshLambertMaterial({ color: 0x7d879a, emissive: 0x1c2433, emissiveIntensity: 0.4, flatShading: true });
+    const glow = new THREE.MeshBasicMaterial({
+      color: look.main, transparent: true, opacity: 0.3, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    gearMats.add(main); gearMats.add(trim); gearMats.add(steel); gearMats.add(glow);
+    return { main, trim, steel, glow };
+  }
+
+  function piece(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+    const mesh = new THREE.Mesh(ownGeo(geo), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    mesh.scale.set(sx, sy, sz);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  function attachRest(group, boneName) {
+    if (!model) return false;
+    const bone = model.getObjectByName(boneName);
+    const rest = restBones.get(boneName);
+    if (!bone || !rest) return false;
+    try {
+      // Place the group so its children use rest-pose hero coordinates, then bind it to the bone.
+      _gMat.copy(rest).invert();
+      _gMat.decompose(group.position, group.quaternion, group.scale);
+      bone.add(group);
+      gearRoots.push({ parent: bone, group });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setHandVisible(side, visible) {
+    if (!model) return;
+    try {
+      const wrap = model.getObjectByName('gear_hand_' + side);
+      if (wrap) wrap.visible = !!visible;
+    } catch (e) { /* ignore */ }
+  }
+
+  function buildWeaponAccent(rarity, leftToo) {
+    const mats = makeLook(rarity);
+    if (!mats || !model) return;
+    const sides = leftToo ? ['r', 'l'] : ['r'];
+    for (const side of sides) {
+      const wrap = model.getObjectByName('gear_hand_' + side);
+      if (!wrap) continue;
+      const group = new THREE.Group();
+      group.name = 'cw_weapon_accent_' + side;
+      if (classId === 'mage') {
+        piece(group, new THREE.TorusGeometry(0.205, 0.032, 6, 14), mats.main, 0, 1.6, 0, Math.PI / 2, 0, 0);
+        piece(group, new THREE.OctahedronGeometry(0.095, 0), mats.trim, 0, 1.6, 0.19, 0, 0, 0, 0.85, 1.25, 0.7);
+        piece(group, new THREE.SphereGeometry(0.13, 6, 4), mats.glow, 0, 1.6, 0.19, 0, 0, 0, 0.9, 1.2, 0.7);
+      } else if (classId === 'cleric') {
+        piece(group, new THREE.BoxGeometry(0.31, 0.07, 0.31), mats.main, 0, 1.1, 0);
+        piece(group, new THREE.OctahedronGeometry(0.105, 0), mats.trim, 0, 1.24, 0, 0, 0, 0, 0.95, 1.25, 0.95);
+        piece(group, new THREE.SphereGeometry(0.14, 6, 4), mats.glow, 0, 1.24, 0);
+      } else if (classId === 'rogue') {
+        piece(group, new THREE.BoxGeometry(0.062, 0.215, 0.058), mats.main, 0, 0, 0.085);
+        piece(group, new THREE.OctahedronGeometry(0.05, 0), mats.trim, 0, 0.015, 0.155, 0, 0, 0, 0.9, 1.25, 0.6);
+        piece(group, new THREE.SphereGeometry(0.07, 6, 4), mats.glow, 0, 0.015, 0.155);
+      } else {
+        piece(group, new THREE.BoxGeometry(0.085, 0.35, 0.072), mats.main, 0, 0, 0.115);
+        piece(group, new THREE.OctahedronGeometry(0.068, 0), mats.trim, 0, 0.03, 0.18, 0, 0, 0, 0.9, 1.25, 0.55);
+        piece(group, new THREE.SphereGeometry(0.095, 6, 4), mats.glow, 0, 0.03, 0.18, 0, 0, 0, 1, 1.2, 0.7);
+      }
+      wrap.add(group);
+      gearRoots.push({ parent: wrap, group });
+    }
+  }
+
+  function buildArmour(rarity) {
+    const mats = makeLook(rarity);
+    if (!mats) return;
+    const plate = rarity === 'rare' || rarity === 'epic';
+    const chest = new THREE.Group();
+    chest.name = 'cw_armour_chest';
+    if (plate) {
+      piece(chest, new THREE.BoxGeometry(0.33, 0.31, 0.06), mats.steel, 0, 1.36, 0.15);
+      piece(chest, new THREE.BoxGeometry(0.35, 0.055, 0.07), mats.trim, 0, 1.515, 0.152);
+      piece(chest, new THREE.BoxGeometry(0.35, 0.055, 0.07), mats.trim, 0, 1.205, 0.152);
+    }
+    piece(chest, new THREE.BoxGeometry(0.085, 0.34, 0.045), mats.main, 0, 1.39, 0.19);
+    piece(chest, new THREE.BoxGeometry(0.25, 0.06, 0.045), mats.main, 0, 1.56, 0.17);
+    piece(chest, new THREE.OctahedronGeometry(0.072, 0), mats.trim, 0, 1.47, 0.213, 0, 0, 0, 0.9, 1.2, 0.5);
+    piece(chest, new THREE.SphereGeometry(0.10, 6, 4), mats.glow, 0, 1.47, 0.213, 0, 0, 0, 1, 1.15, 0.7);
+    attachRest(chest, 'spine_02');
+    for (const side of [-1, 1]) {
+      const shoulder = new THREE.Group();
+      shoulder.name = 'cw_armour_shoulder_' + (side < 0 ? 'r' : 'l');
+      piece(shoulder, new THREE.BoxGeometry(0.24, 0.085, 0.27), mats.main, side * 0.27, 1.675, -0.04, 0, 0, -side * 0.3);
+      piece(shoulder, new THREE.BoxGeometry(0.25, 0.05, 0.28), mats.trim, side * 0.255, 1.62, -0.04, 0, 0, -side * 0.34);
+      attachRest(shoulder, side < 0 ? 'upperarm_r' : 'upperarm_l');
+    }
+  }
+
+  function buildHelm(rarity) {
+    const mats = makeLook(rarity);
+    if (!mats) return;
+    const group = new THREE.Group();
+    group.name = 'cw_helm';
+    piece(group, new THREE.SphereGeometry(0.19, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.56), mats.steel, 0, 1.87, 0);
+    piece(group, new THREE.CylinderGeometry(0.197, 0.202, 0.065, 10, 1, true), mats.main, 0, 1.875, 0);
+    piece(group, new THREE.TorusGeometry(0.192, 0.028, 6, 14), mats.trim, 0, 1.845, 0, Math.PI / 2, 0, 0);
+    piece(group, new THREE.OctahedronGeometry(0.075, 0), mats.main, 0, 1.885, 0.19, 0, 0, 0, 0.85, 1.25, 0.55);
+    piece(group, new THREE.SphereGeometry(0.105, 6, 4), mats.glow, 0, 1.885, 0.19, 0, 0, 0, 0.9, 1.2, 0.6);
+    if (classId !== 'mage') {
+      piece(group, new THREE.BoxGeometry(0.05, 0.085, 0.36), mats.trim, 0, 1.975, -0.02);
+    }
+    attachRest(group, 'Head');
+  }
+
+  function buildRing(rarity) {
+    const mats = makeLook(rarity);
+    if (!mats) return;
+    const group = new THREE.Group();
+    group.name = 'cw_ring';
+    piece(group, new THREE.TorusGeometry(0.055, 0.018, 5, 10), mats.trim, -0.9, 1.555, -0.015, 0, Math.PI / 2, 0);
+    piece(group, new THREE.OctahedronGeometry(0.072, 0), mats.main, -0.95, 1.59, 0.055, 0, 0, 0, 0.85, 1.25, 0.7);
+    piece(group, new THREE.SphereGeometry(0.115, 6, 4), mats.glow, -0.95, 1.59, 0.055);
+    attachRest(group, 'hand_r');
+  }
+
+  function applyGear() {
+    if (!alive || !model) { updateGearAttrs(); return; }
+    try {
+      clearGearOverlay();
+      const rogue = classId === 'rogue';
+      if (!gearState) {
+        setHandVisible('r', true);
+        setHandVisible('l', true);
+      } else {
+        const w = gearState.weapon;
+        const showWeapon = !w || w.state !== 'empty';
+        setHandVisible('r', showWeapon);
+        if (rogue) setHandVisible('l', showWeapon);
+        if (w && w.state === 'worn') {
+          try { buildWeaponAccent(w.rarity, rogue); } catch (e) { /* keep the plain weapon */ }
+        }
+        for (const slot of ['armour', 'helm', 'ring']) {
+          const s = gearState[slot];
+          if (!s || s.state !== 'worn') continue;
+          try {
+            if (slot === 'armour') buildArmour(s.rarity);
+            else if (slot === 'helm') buildHelm(s.rarity);
+            else buildRing(s.rarity);
+          } catch (e) { /* keep the other slots */ }
+        }
+      }
+    } catch (e) {
+      try { clearGearOverlay(); } catch (e2) { /* ignore */ }
+    }
+    updateGearAttrs();
+  }
+
   function attachModel(next) {
     if (!alive || broken || !pivot) return;
     dropModel();
@@ -353,6 +619,8 @@ function createView(container, options) {
     }
     try { model.position.set(0, 0, 0); model.rotation.set(0, 0, 0); } catch (e) { /* ignore */ }
     pivot.add(model);
+    try { captureRestBones(); } catch (e) { /* ignore */ }
+    try { applyGear(); } catch (e) { /* ignore */ }
     startIdle(0);
     setLive(true);
     drawOnce();
@@ -537,6 +805,18 @@ function createView(container, options) {
       } catch (err) { /* never throw */ }
       return view;
     },
+    setGear(next) {
+      if (!alive) return view;
+      try {
+        gearState = readGearState(next);
+        if (model) applyGear();
+        else updateGearAttrs();
+        drawOnce();
+      } catch (err) {
+        try { gearState = null; clearGearOverlay(); updateGearAttrs(); } catch (e) { /* ignore */ }
+      }
+      return view;
+    },
     setSpin(on) {
       spin = !!on;
       if (spin) lastTime = performance.now();
@@ -626,6 +906,7 @@ function createView(container, options) {
   liveViews.add(view);
   hookReady();
 
+  try { updateGearAttrs(); } catch (e) { /* ignore */ }
   try { preloadHeroAssets(); } catch (e) { /* ignore */ }
   refreshModel();
   try { resize(); } catch (e) { /* ignore */ }
@@ -651,5 +932,5 @@ export function mountHeroPreview(containerEl, options = {}) {
 
 function noopView() {
   const noop = () => {};
-  return { setClass: noop, setSpin: noop, setActive: noop, dispose: noop };
+  return { setClass: noop, setGear: noop, setSpin: noop, setActive: noop, dispose: noop };
 }
