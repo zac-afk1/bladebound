@@ -1,0 +1,25 @@
+name: Fetch pipeline sample
+on:
+  push:
+    paths:
+      - '.github/workflows/fetch-pipeline-sample.yml'
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download CC0 KayKit Knight
+        run: |
+          mkdir -p assets/pipeline
+          curl -fsSL -o assets/pipeline/knight.glb "https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/main/addons/kaykit_character_pack_adventures/Characters/gltf/Knight.glb"
+          ls -l assets/pipeline/knight.glb
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/pipeline/knight.glb
+          if git diff --cached --quiet; then echo "already present"; else git commit -m "Add CC0 KayKit knight sample for pipeline test"; fi
+          git pull --rebase origin main || true
+          git push
