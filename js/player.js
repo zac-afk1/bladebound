@@ -1,50 +1,68 @@
-// Bladebound hero: movement, 3-hit sword combo, dodge roll, health, XP and procedural poses.
+// Bladebound hero: movement, class attacks, dodge roll, skills, health, XP and procedural poses.
+// Class data lives in classes.js and the models live in models-classes.js.
 
 import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
 import * as world from './world.js';
+import { CLASSES, DEFAULT_CLASS, classStats, resolveClassId } from './classes.js';
+import { makeClassModel } from './models-classes.js';
+import './class-ui.js';
 
 export const HERO_RADIUS = 0.5;
 export const DODGE_COOLDOWN = 0.85;
 const ROLL_DURATION = 0.36;
 const ROLL_SPEED = 12.5;
-const MOVE_SPEED = 5.5;
 
-/** Three-hit combo. Damage multipliers rise, the finisher cleaves wider and staggers. */
-export const ATTACKS = [
-  { dur: 0.32, hitAt: 0.105, mult: 1.0, range: 2.55, arcDeg: 130, knockback: 2.2, heavy: false },
-  { dur: 0.36, hitAt: 0.125, mult: 1.06, range: 2.6, arcDeg: 140, knockback: 2.6, heavy: false },
-  { dur: 0.5, hitAt: 0.18, mult: 1.58, range: 3.05, arcDeg: 210, knockback: 5.2, heavy: true },
-];
+/** Warrior three-hit combo, kept for compatibility. Other classes use CLASSES[id].attacks. */
+export const ATTACKS = CLASSES.warrior.attacks;
 
 export function xpNeeded(level) {
   return 55 + (Math.max(1, level) - 1) * 40;
 }
 
-export function heroStatsForLevel(level) {
-  return { maxHp: 110 + (level - 1) * 18, damage: 12 + (level - 1) * 2 };
+export function heroStatsForLevel(level, classId = DEFAULT_CLASS) {
+  return classStats(classId, level);
 }
 
 function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
 function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 function angleDelta(from, to) { return Math.atan2(Math.sin(to - from), Math.cos(to - from)); }
 
+// Shared geometry for skill effects. Materials are per effect so they can fade.
+let fxGeo = null;
+function getFxGeo() {
+  if (fxGeo) return fxGeo;
+  fxGeo = {
+    shaft: new THREE.CylinderGeometry(0.032, 0.032, 0.95, 5),
+    tip: new THREE.ConeGeometry(0.085, 0.26, 4),
+    fletch: new THREE.ConeGeometry(0.1, 0.24, 4),
+    boltCore: new THREE.IcosahedronGeometry(0.19, 0),
+    boltShell: new THREE.IcosahedronGeometry(0.32, 0),
+    ring: new THREE.RingGeometry(0.82, 1, 30),
+    flash: new THREE.IcosahedronGeometry(0.6, 1),
+  };
+  return fxGeo;
+}
+
 export class Player {
   constructor(scene) {
-    this.model = models.makeHero();
-    scene.add(this.model);
-    this.refs = this.model.userData;
+    this.scene = scene;
+    this.model = null;
+    this.refs = null;
+    this.classId = DEFAULT_CLASS;
+    this.cls = CLASSES[DEFAULT_CLASS];
+    this._buildModel();
 
     this.pos = new THREE.Vector3(0, 0, 5.2);
     this.vel = { x: 0, z: 0 };
     this.knock = { x: 0, z: 0 };
     this.facing = Math.PI;
     this.level = 1;
-    this.baseMaxHp = 110;
-    this.baseDamage = 12;
-    this.maxHp = 110;
-    this.damage = 12;
-    this.hp = 110;
+    this.baseMaxHp = this.cls.baseHp;
+    this.baseDamage = this.cls.baseDamage;
+    this.maxHp = this.cls.baseHp;
+    this.damage = this.cls.baseDamage;
+    this.hp = this.cls.baseHp;
     this.equipped = { weapon: null, armour: null };
 
     this.dead = false;
@@ -64,8 +82,36 @@ export class Player {
     this.walkPhase = 0;
     this.poseMove = 0;
     this.speedNow = 0;
+
+    // Skill state.
+    this.skillCooldown = 0;
+    this.skillCooldownMax = 0;
+    this.skillRequested = false;
+    this.castT = 0;
+    this.castDur = 0.3;
+    this.projectiles = [];
+    this.rings = [];
+
     this._resetModelPose();
     this._syncModel();
+  }
+
+  _buildModel() {
+    if (this.model) this.scene.remove(this.model);
+    const model = makeClassModel(this.classId);
+    this.model = model;
+    this.refs = model.userData;
+    this.scene.add(model);
+  }
+
+  /** Swap the hero model. Same class keeps the current model. */
+  setClass(id) {
+    const cid = CLASSES[id] ? id : DEFAULT_CLASS;
+    if (cid === this.classId && this.model) return;
+    this.classId = cid;
+    this.cls = CLASSES[cid];
+    this._buildModel();
+    this._resetModelPose();
   }
 
   recalcStats(adjustHp = true) {
@@ -82,7 +128,9 @@ export class Player {
 
   /** Prepare the hero for a run (new game or Continue). */
   resetForRun(state, x, z, facing = Math.PI) {
-    const stats = heroStatsForLevel(state.level);
+    const classId = resolveClassId(state);
+    this.setClass(classId);
+    const stats = classStats(this.cls, state.level);
     this.level = state.level;
     this.baseMaxHp = stats.maxHp;
     this.baseDamage = stats.damage;
@@ -105,6 +153,11 @@ export class Player {
     this.dodgeInvuln = 0;
     this.invuln = 0;
     this.flash = 0;
+    this.skillCooldown = 0;
+    this.skillCooldownMax = 0;
+    this.skillRequested = false;
+    this.castT = 0;
+    this._clearSkillFx();
     if (this.flashOn) { models.setFlash(this.model, false); this.flashOn = false; }
     this.model.visible = true;
     this.model.rotation.z = 0;
@@ -131,6 +184,11 @@ export class Player {
     this.dodgeCooldown = 0;
     this.invuln = 1.4;
     this.flash = 0;
+    this.skillCooldown = 0;
+    this.skillCooldownMax = 0;
+    this.skillRequested = false;
+    this.castT = 0;
+    this._clearSkillFx();
     if (this.flashOn) { models.setFlash(this.model, false); this.flashOn = false; }
     this.model.visible = true;
     this.model.rotation.z = 0;
@@ -149,7 +207,7 @@ export class Player {
       gained++;
     }
     if (gained > 0) {
-      const stats = heroStatsForLevel(state.level);
+      const stats = classStats(this.cls, state.level);
       this.level = state.level;
       this.baseMaxHp = stats.maxHp;
       this.baseDamage = stats.damage;
@@ -173,6 +231,7 @@ export class Player {
     this.nextCombo = 0;
     this.comboTimer = 0;
     this.bufferAttack = 0;
+    this.castT = 0;
     this.dodgeCooldown = DODGE_COOLDOWN;
     this.dodgeInvuln = 0.3;
     this.facing = Math.atan2(this.dodgeDir.x, this.dodgeDir.z);
@@ -185,7 +244,7 @@ export class Player {
       this.facing = aimAngle;
       this.model.rotation.y = this.facing;
     }
-    this.attack = { ...ATTACKS[combo], combo, time: 0, done: false };
+    this.attack = { ...this.cls.attacks[combo], combo, time: 0, done: false };
   }
 
   takeDamage(amount, fromX, fromZ) {
@@ -204,6 +263,8 @@ export class Player {
       this.dead = true;
       this.attack = null;
       this.rolling = false;
+      this.castT = 0;
+      this._clearSkillFx();
       this.refs.rollPivot.rotation.x = 0;
       this.model.visible = true;
     }
@@ -216,10 +277,178 @@ export class Player {
     this.hp = clamp(this.hp + amount, 0, this.maxHp);
   }
 
+  /** Ask for the class skill on the next update (SKILL button or E key). */
+  queueSkill() {
+    this.skillRequested = true;
+  }
+
+  /** Called by the UI each frame to draw the cooldown state. */
+  getSkillState() {
+    const skill = this.cls && this.cls.skill;
+    if (!skill) return { available: false, cooldown: 0, max: 0, frac: 0 };
+    const cd = Math.max(0, this.skillCooldown);
+    return {
+      available: true,
+      cooldown: cd,
+      max: skill.cooldown,
+      frac: skill.cooldown > 0 ? clamp(cd / skill.cooldown, 0, 1) : 0,
+      cooldownLeft: cd > 0.05 ? Math.ceil(cd) : 0,
+    };
+  }
+
+  _castSkill(ctx) {
+    const skill = this.cls && this.cls.skill;
+    if (!skill || this.skillCooldown > 0) return false;
+    if (this.rolling || this.attack || this.dead) return false;
+    const safeCtx = ctx || {};
+    const result = skill.cast(this, safeCtx);
+    if (result === false) return false;
+    this.skillCooldown = skill.cooldown;
+    this.skillCooldownMax = skill.cooldown;
+    this.castDur = skill.castTime || 0.3;
+    this.castT = this.castDur;
+    return true;
+  }
+
+  // ------------------------------------------------------------ skill effects
+
+  _spawnProjectile(opts) {
+    const geo = getFxGeo();
+    const group = new THREE.Group();
+    if (opts.kind === 'arrow') {
+      const shaft = new THREE.Mesh(geo.shaft, new THREE.MeshBasicMaterial({ color: 0xf2e2b8 }));
+      shaft.rotation.x = Math.PI / 2;
+      const tip = new THREE.Mesh(geo.tip, new THREE.MeshBasicMaterial({ color: 0xdfe8f5 }));
+      tip.rotation.x = Math.PI / 2; tip.position.z = 0.58;
+      const fletch = new THREE.Mesh(geo.fletch, new THREE.MeshBasicMaterial({ color: 0xb5423a }));
+      fletch.rotation.x = -Math.PI / 2; fletch.position.z = -0.5;
+      group.add(shaft, tip, fletch);
+    } else {
+      const core = new THREE.Mesh(geo.boltCore, new THREE.MeshBasicMaterial({ color: 0xfff0b0 }));
+      const shell = new THREE.Mesh(geo.boltShell, new THREE.MeshBasicMaterial({ color: 0xff7a22, transparent: true, opacity: 0.78 }));
+      group.add(shell, core);
+    }
+    group.position.set(opts.x, opts.y || 1.2, opts.z);
+    group.rotation.y = Math.atan2(opts.dx, opts.dz);
+    this.scene.add(group);
+    this.projectiles.push({
+      kind: opts.kind, mesh: group,
+      x: opts.x, z: opts.z, y: opts.y || 1.2,
+      dx: opts.dx, dz: opts.dz,
+      speed: opts.speed || 20, distance: Math.max(0.6, opts.distance || 8),
+      traveled: 0, anim: 0,
+      radius: opts.radius || 0, damage: opts.damage || 0, knockback: opts.knockback || 0,
+    });
+  }
+
+  _spawnRing(x, z, color, fromScale, toScale, dur, delay = 0) {
+    const geo = getFxGeo();
+    const mat = new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo.ring, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, 0.07, z);
+    mesh.scale.setScalar(fromScale);
+    mesh.renderOrder = 4;
+    mesh.visible = false;
+    this.scene.add(mesh);
+    this.rings.push({ kind: 'ring', mesh, t: -delay, dur, fromScale, toScale });
+  }
+
+  _spawnFlash(x, z, toScale, dur) {
+    const geo = getFxGeo();
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.85, depthWrite: false });
+    const mesh = new THREE.Mesh(geo.flash, mat);
+    mesh.position.set(x, 1.0, z);
+    mesh.scale.setScalar(0.4);
+    mesh.renderOrder = 4;
+    this.scene.add(mesh);
+    this.rings.push({ kind: 'flash', mesh, t: 0, dur: dur || 0.32, fromScale: 0.4, toScale: toScale || 4.4 });
+  }
+
+  _removeProjectile(index) {
+    const p = this.projectiles[index];
+    if (!p) return;
+    this.scene.remove(p.mesh);
+    p.mesh.traverse((o) => { if (o.isMesh && o.material && o.material.dispose) o.material.dispose(); });
+    this.projectiles.splice(index, 1);
+  }
+
+  _clearSkillFx() {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) this._removeProjectile(i);
+    for (const r of this.rings) {
+      this.scene.remove(r.mesh);
+      if (r.mesh.material) r.mesh.material.dispose();
+    }
+    this.rings.length = 0;
+  }
+
+  _updateSkillFx(dt, ctx) {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.anim += dt;
+      p.traveled += p.speed * dt;
+      const t = Math.min(p.traveled, p.distance);
+      const x = p.x + p.dx * t;
+      const z = p.z + p.dz * t;
+      p.mesh.position.set(x, p.y, z);
+      if (p.kind === 'firebolt') {
+        p.mesh.rotation.y += dt * 9;
+        const lift = Math.sin(p.anim * 26) * 0.05;
+        p.mesh.position.y = p.y + lift;
+        p.mesh.children[1].scale.setScalar(0.85 + Math.sin(p.anim * 32) * 0.2);
+      }
+      const hitWall = p.kind === 'firebolt' && !world.isWalkable(x, z, 0.12);
+      if (p.traveled >= p.distance || hitWall) {
+        if (p.kind === 'firebolt') this._explodeFirebolt(x, z, p, ctx);
+        this._removeProjectile(i);
+      }
+    }
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.t += dt;
+      if (r.t < 0) continue;
+      const k = r.t / r.dur;
+      if (k >= 1) {
+        this.scene.remove(r.mesh);
+        if (r.mesh.material) r.mesh.material.dispose();
+        this.rings.splice(i, 1);
+        continue;
+      }
+      r.mesh.visible = true;
+      const e = 1 - Math.pow(1 - k, 2);
+      if (r.kind === 'flash') {
+        r.mesh.scale.setScalar(r.fromScale + (r.toScale - r.fromScale) * e);
+        r.mesh.material.opacity = (1 - k) * 0.8;
+      } else {
+        r.mesh.scale.setScalar(r.fromScale + (r.toScale - r.fromScale) * e);
+        r.mesh.material.opacity = (1 - k) * 0.85;
+      }
+    }
+  }
+
+  _explodeFirebolt(x, z, p, ctx) {
+    this._spawnRing(x, z, 0xffa23a, 0.5, p.radius, 0.36);
+    this._spawnRing(x, z, 0xffe9a0, 0.25, p.radius * 0.6, 0.28);
+    this._spawnFlash(x, z, 4.6, 0.34);
+    if (ctx && ctx.onSwing) {
+      ctx.onSwing({
+        origin: { x, z }, dirX: p.dx, dirZ: p.dz, facing: Math.atan2(p.dx, p.dz),
+        range: p.radius, arcCos: -1, damage: p.damage, knockback: p.knockback,
+        heavy: true, combo: -1,
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ main update
+
   update(dt, input, state, ctx) {
     if (this.invuln > 0) this.invuln = Math.max(0, this.invuln - dt);
     if (this.dodgeInvuln > 0) this.dodgeInvuln = Math.max(0, this.dodgeInvuln - dt);
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    if (this.skillCooldown > 0) this.skillCooldown = Math.max(0, this.skillCooldown - dt);
+    if (this.castT > 0) this.castT = Math.max(0, this.castT - dt);
     if (this.flash > 0) {
       this.flash -= dt;
       if (this.flash <= 0 && this.flashOn) {
@@ -227,6 +456,11 @@ export class Player {
         this.flashOn = false;
       }
     }
+    if (this.skillRequested) {
+      this.skillRequested = false;
+      if (!this.dead) this._castSkill(ctx);
+    }
+    this._updateSkillFx(dt, ctx);
     if (this.dead) {
       this._syncModel();
       this.model.rotation.z = Math.min(1.25, this.model.rotation.z + dt * 4.5);
@@ -273,7 +507,8 @@ export class Player {
       }
     }
 
-    // Start or advance the sword combo.
+    // Start or advance the class attack combo.
+    const attacks = this.cls.attacks;
     if (!this.attack && this.bufferAttack > 0) {
       const combo = this.comboTimer > 0 ? this.nextCombo : 0;
       const aim = ctx.findAim ? ctx.findAim(this.pos, this.facing, combo) : null;
@@ -298,7 +533,7 @@ export class Player {
       if (a.time >= a.dur) {
         const finished = a.combo;
         this.attack = null;
-        this.nextCombo = finished < 2 ? finished + 1 : 0;
+        this.nextCombo = finished < attacks.length - 1 ? finished + 1 : 0;
         this.comboTimer = 0.62;
         if (this.bufferAttack > 0) {
           const aim = ctx.findAim ? ctx.findAim(this.pos, this.facing, this.nextCombo) : null;
@@ -310,7 +545,8 @@ export class Player {
 
     // Ground movement with a little acceleration and knockback decay.
     const attacking = !!this.attack;
-    const speed = attacking ? MOVE_SPEED * 0.28 : MOVE_SPEED;
+    const moveSpeed = this.cls.speed;
+    const speed = attacking ? moveSpeed * 0.28 : moveSpeed;
     const targetVx = mx * speed;
     const targetVz = my * speed;
     const k = 1 - Math.exp(-17 * dt);
@@ -394,7 +630,7 @@ export class Player {
     const targetMove = moving ? 1 : 0;
     this.poseMove += (targetMove - this.poseMove) * (1 - Math.exp(-11 * dt));
     const m = this.poseMove;
-    if (moving) this.walkPhase += dt * 10.5 * clamp(this.speedNow / MOVE_SPEED, 0.4, 1.25);
+    if (moving) this.walkPhase += dt * 10.5 * clamp(this.speedNow / this.cls.speed, 0.4, 1.25);
     const swing = Math.sin(this.walkPhase);
 
     // Base idle / run pose.
@@ -414,54 +650,19 @@ export class Player {
     r.shield.rotation.x = 0.05;
     r.cape.rotation.x = 0.14 + 0.3 * m + Math.sin(t * 3.1) * 0.04 + Math.sin(this.walkPhase * 2) * 0.07 * m;
 
-    if (!this.attack) return;
+    if (!this.attack) {
+      if (this.castT > 0 && this.cls.castPose) {
+        const cp = 1 - clamp(this.castT / Math.max(0.01, this.castDur), 0, 1);
+        this.cls.castPose(r, cp);
+      }
+      return;
+    }
 
-    // Attack overlays: wind-up, eased slash, short follow through.
+    // Attack overlay: wind-up, eased strike, short follow through. Pose comes from the class table.
     const a = this.attack;
     const p = clamp(a.time / a.dur, 0, 1);
     const e = smooth((p - 0.16) / 0.52);
     r.rig.position.y += 0.03 * Math.sin(p * Math.PI);
-    if (a.combo === 0) {
-      // Right-to-left cut.
-      r.torso.rotation.y = -0.85 + 1.6 * e;
-      r.torso.rotation.x = 0.08;
-      r.head.rotation.y = -r.torso.rotation.y * 0.55;
-      r.rightArm.rotation.x = -1.36;
-      r.rightArm.rotation.z = -0.75 + 1.2 * e;
-      r.sword.rotation.x = 1.02 - 0.12 * e;
-      r.leftArm.rotation.x = -0.45;
-      r.leftArm.rotation.z = 0.5 - 0.25 * e;
-      r.legs[0].rotation.x = 0.24;
-      r.legs[1].rotation.x = -0.24;
-      r.cape.rotation.x = 0.3 + 0.16 * e;
-    } else if (a.combo === 1) {
-      // Backhand return cut.
-      r.torso.rotation.y = 0.8 - 1.65 * e;
-      r.torso.rotation.x = 0.08;
-      r.head.rotation.y = -r.torso.rotation.y * 0.55;
-      r.rightArm.rotation.x = -1.32;
-      r.rightArm.rotation.z = 0.6 - 1.4 * e;
-      r.sword.rotation.x = 0.95;
-      r.leftArm.rotation.x = -0.2;
-      r.leftArm.rotation.z = 0.4;
-      r.legs[0].rotation.x = -0.22;
-      r.legs[1].rotation.x = 0.22;
-      r.cape.rotation.x = 0.3 + 0.16 * (1 - e);
-    } else {
-      // Spinning finisher.
-      r.rig.rotation.y = e * Math.PI * 2;
-      r.rig.position.y += 0.09 * Math.sin(p * Math.PI);
-      r.torso.rotation.x = 0.16;
-      r.torso.rotation.z = 0.1 * Math.sin(p * Math.PI);
-      r.rightArm.rotation.x = -1.44;
-      r.rightArm.rotation.z = -0.65;
-      r.sword.rotation.x = 1.05;
-      r.leftArm.rotation.x = -0.25;
-      r.leftArm.rotation.z = 0.8;
-      r.head.rotation.y = -0.15;
-      r.legs[0].rotation.x = 0.32;
-      r.legs[1].rotation.x = -0.32;
-      r.cape.rotation.x = 0.34 + 0.55 * Math.sin(p * Math.PI);
-    }
+    if (this.cls.attackPose) this.cls.attackPose(r, a, p, e);
   }
 }
