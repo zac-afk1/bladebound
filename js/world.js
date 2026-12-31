@@ -13,6 +13,8 @@ const FLOOR_CRYSTAL = [0x30334f, 0x3c3f60, 0x4d4276, 0x1e2034];
 const FLOOR_FORGE = [0x3a303c, 0x473943, 0x5c4038, 0x221c25];
 const FLOOR_ASH = [0x322c3f, 0x3e354b, 0x4f3657, 0x1f1b2b];
 const FLOOR_CORRIDOR = [0x222c3b, 0x2a3546, 0x334459, 0x18202c];
+const FLOOR_CLOISTER = [0x2f3a45, 0x3c4a57, 0x5a6e6a, 0x1c232b];
+const FLOOR_CRYPT = [0x2f3348, 0x3a4058, 0x5b5478, 0x1b1d2c];
 
 export const ROOMS = [
   {
@@ -79,7 +81,7 @@ export const ROOMS = [
     ],
   },
   {
-    id: 4, name: 'The Ember Forge', numeral: 'V', x1: 22, x2: 50, z1: 18, z2: 38,
+    id: 4, name: 'The Ember Forge', numeral: 'VII', x1: 22, x2: 50, z1: 18, z2: 38,
     spawn: { x: 30, z: 28 }, palette: FLOOR_FORGE, seed: 23,
     torches: [{ x: 24, z: 20.1 }, { x: 24, z: 35.7 }, { x: 48.3, z: 35.7 }, { x: 48.3, z: 29.2 }],
     pillars: [{ x: 28.5, z: 24.3 }, { x: 28.5, z: 33.6 }, { x: 47, z: 35.2 }],
@@ -95,11 +97,11 @@ export const ROOMS = [
     ],
   },
   {
-    id: 5, name: 'Throne of Ash', numeral: 'VI', x1: -18, x2: 2, z1: 19, z2: 37,
+    id: 5, name: 'Throne of Ash', numeral: 'VIII', x1: -18, x2: 2, z1: 19, z2: 37,
     spawn: { x: -8, z: 32 }, palette: FLOOR_ASH, seed: 31,
     torches: [{ x: -16.2, z: 22.9 }, { x: -16.2, z: 35.2 }, { x: -0.5, z: 35.2 }, { x: -0.5, z: 21.1 }],
     pillars: [{ x: -15, z: 34.2, broken: true }, { x: -15.4, z: 21.4 }],
-    banners: [{ x: -14.4, z: 19.52, color: 0x5a2a80 }, { x: -1.2, z: 19.52, color: 0x8a6a1e }, { x: -7.8, z: 19.52, color: 0x5a2a80 }],
+    banners: [{ x: -11.2, z: 19.52, color: 0x5a2a80 }, { x: -1.2, z: 19.52, color: 0x8a6a1e }, { x: -7.8, z: 19.52, color: 0x5a2a80 }],
     crates: [{ x: -15.8, z: 32.9 }, { x: -15.8, z: 31.5 }],
     barrels: [{ x: -15.6, z: 27.5 }],
     chest: null,
@@ -107,6 +109,38 @@ export const ROOMS = [
       { type: 'boss', x: -8, z: 26.6, name: 'The Hollow King' },
       { type: 'bat', x: -13.6, z: 31.2 }, { type: 'bat', x: 0.2, z: 33.2 },
       { type: 'skeleton', x: -14.2, z: 24.6 }, { type: 'skeleton', x: 0.2, z: 23.4 },
+    ],
+  },
+  // ---- Rooms added after the original six. Ids 6 and 7 sit between Crystal Hollow and the throne.
+  {
+    id: 6, name: 'The Pale Cloister', numeral: 'V', x1: -24, x2: -13, z1: -18, z2: -1,
+    spawn: { x: -19.5, z: -15.4 }, palette: FLOOR_CLOISTER, seed: 37,
+    torches: [{ x: -22.6, z: -15.2 }, { x: -14.6, z: -15.2 }, { x: -22.6, z: -3.8 }, { x: -14.6, z: -3.8 }],
+    pillars: [{ x: -21.4, z: -12.2 }, { x: -15.6, z: -9.0 }, { x: -21.4, z: -6.0, broken: true }],
+    banners: [{ x: -23.3, z: -17.48, color: 0xd9962e }, { x: -14.2, z: -17.48, color: 0x3d7a8c }],
+    crates: [{ x: -23.0, z: -17.1 }, { x: -14.1, z: -2.1 }],
+    barrels: [{ x: -23.1, z: -9.2 }, { x: -23.1, z: -10.3 }],
+    chest: null,
+    enemies: [
+      { type: 'brute', x: -17.6, z: -12.6 },
+      { type: 'caster', x: -17.8, z: -4.8 }, { type: 'caster', x: -22.0, z: -7.6 },
+      { type: 'imp', x: -20.0, z: -7.2 }, { type: 'imp', x: -16.4, z: -6.6 },
+      { type: 'imp', x: -21.0, z: -3.4 }, { type: 'imp', x: -15.4, z: -13.0 },
+    ],
+  },
+  {
+    id: 7, name: "The Warden's Crypt", numeral: 'VI', x1: -24, x2: -13, z1: 3, z2: 16,
+    spawn: { x: -18.2, z: 6.2 }, palette: FLOOR_CRYPT, seed: 41,
+    torches: [{ x: -22.7, z: 5.6 }, { x: -22.7, z: 12.2 }, { x: -14.6, z: 13.2 }, { x: -14.6, z: 6.9 }],
+    pillars: [{ x: -21.4, z: 7.5 }, { x: -15.6, z: 11.5 }],
+    banners: [{ x: -22.3, z: 3.52, color: 0x2fa9a0 }, { x: -14.3, z: 3.52, color: 0x9a6a1e }],
+    crates: [{ x: -22.9, z: 15.0 }],
+    barrels: [{ x: -23.1, z: 3.9 }],
+    chest: { id: 5, x: -14.3, z: 4.2, loot: { gold: 34, gear: 'epic' } },
+    enemies: [
+      { type: 'warden', x: -18.5, z: 10.6, name: 'The Bone Warden' },
+      { type: 'caster', x: -21.0, z: 12.4 }, { type: 'caster', x: -14.5, z: 9.6 },
+      { type: 'imp', x: -19.6, z: 5.2 }, { type: 'imp', x: -16.8, z: 13.6 },
     ],
   },
 ];
@@ -119,6 +153,10 @@ export const CORRIDORS = [
   { id: 'c4', x1: 33, x2: 39, z1: 10, z2: 18 },
   { id: 'c5', x1: 2, x2: 22, z1: 25, z2: 31 },
   { id: 'c6', x1: -11, x2: -5, z1: 9, z2: 19 },
+  // New route: Crystal Hollow -> The Pale Cloister -> The Warden's Crypt -> Throne of Ash.
+  { id: 'c7', x1: -22, x2: -17, z1: -21, z2: -18 },
+  { id: 'c8', x1: -20, x2: -16, z1: -1, z2: 3 },
+  { id: 'c9', x1: -18, x2: -13, z1: 16, z2: 19 },
 ];
 
 export const ROOM_COUNT = ROOMS.length;
@@ -282,9 +320,17 @@ function updateChestState() {
 }
 
 /** Rebuild the props for room n and return its data. */
+/** Turn any saved room value into an existing room index. Unknown ids fall back to ROOMS[0]. */
+export function resolveRoom(n) {
+  const id = Number(n);
+  if (!Number.isFinite(id)) return 0;
+  const i = Math.round(id);
+  return i >= 0 && i < ROOMS.length ? i : 0;
+}
+
 export function loadRoom(n) {
   if (!initialized) return ROOMS[0];
-  const def = ROOMS[Math.max(0, Math.min(ROOMS.length - 1, n))];
+  const def = ROOMS[resolveRoom(n)];
   if (propGroup) scene.remove(propGroup);
   propGroup = new THREE.Group();
   propGroup.name = `room-${def.id}-props`;
@@ -378,7 +424,7 @@ export function loadRoom(n) {
   return def;
 }
 
-export function getRoom(n) { return ROOMS[n]; }
+export function getRoom(n) { return ROOMS[resolveRoom(n)]; }
 export function getActiveColliders() { return activeColliders; }
 export function getBreakables() { return breakables; }
 
