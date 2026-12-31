@@ -12,7 +12,7 @@ These files are **not used by the game yet**. They are only shown in `gear-model
 | `assets/gear/quaternius-weapons/` | Modular Weapons Pack | Quaternius | CC0 1.0 | https://quaternius.com/packs/medievalweapons.html | https://github.com/trebeljahr/quaternius-showcase/tree/main/public/glb/medieval_weapons_pack | Flat material colours, no image texture. |
 | `assets/gear/kaykit-fantasy-weapons/` | Fantasy Weapons Bits | Kay Lousberg (KayKit) | CC0 1.0 | https://kaylousberg.itch.io/ | https://github.com/GeorgeQLe/assets-kaykit-3d-props/tree/main/assets/kaykit/fantasy-weapons-bits-1.0/Assets/gltf | Texture atlas weapons_bits_texture.png shared by all files. Keep the mixed-case .bin names that each .gltf refers to. |
 | `assets/gear/kaykit-dungeon/` | Dungeon Remastered | Kay Lousberg (KayKit) | CC0 1.0 | https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0 | https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0/tree/main/addons/kaykit_dungeon_remastered/Assets/gltf | Self-contained .glb with the texture embedded. |
-| `assets/gear/kaykit-adventurers/` | Adventurers Character Pack | Kay Lousberg (KayKit) | CC0 1.0 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/tree/main/addons/kaykit_character_pack_adventures/Assets/gltf | Texture maps knight_texture.png, rogue_texture.png, mage_texture.png and barbarian_texture.png. |
+| `assets/gear/kaykit-adventurers/` | Adventurers Character Pack | Kay Lousberg (KayKit) | CC0 1.0 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0/tree/main/addons/kaykit_character_pack_adventures/Assets/gltf | Texture maps knight_texture.png, rogue_texture.png, mage_texture.png and barbarian_texture.png. |
 
 Notes:
 
@@ -114,13 +114,13 @@ Notes:
 | `assets/gear/kaykit-dungeon/keyring.glb` | Dungeon Remastered: keyring | Kay Lousberg (KayKit) | CC0 1.0 | 47.9 KB | yes | 728 | https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0 |
 | `assets/gear/kaykit-dungeon/sword_shield.glb` | Dungeon Remastered: sword_shield | Kay Lousberg (KayKit) | CC0 1.0 | 46.6 KB | yes | 542 | https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0 |
 | `assets/gear/kaykit-dungeon/sword_shield_gold.glb` | Dungeon Remastered: sword_shield_gold | Kay Lousberg (KayKit) | CC0 1.0 | 46.6 KB | yes | 542 | https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0 |
-| `assets/gear/kaykit-adventurers/axe_1handed.gltf` | Adventurers Character Pack: axe_1handed | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 274 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 |
-| `assets/gear/kaykit-adventurers/dagger.gltf` | Adventurers Character Pack: dagger | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 172 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 |
-| `assets/gear/kaykit-adventurers/shield_round.gltf` | Adventurers Character Pack: shield_round | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 284 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 |
-| `assets/gear/kaykit-adventurers/shield_square.gltf` | Adventurers Character Pack: shield_square | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 262 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 |
-| `assets/gear/kaykit-adventurers/staff.gltf` | Adventurers Character Pack: staff | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 440 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 |
-| `assets/gear/kaykit-adventurers/sword_1handed.gltf` | Adventurers Character Pack: sword_1handed | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 300 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 |
-| `assets/gear/kaykit-adventurers/sword_2handed.gltf` | Adventurers Character Pack: sword_2handed | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 412 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 |
+| `assets/gear/kaykit-adventurers/axe_1handed.gltf` | Adventurers Character Pack: axe_1handed | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 274 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0 |
+| `assets/gear/kaykit-adventurers/dagger.gltf` | Adventurers Character Pack: dagger | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 172 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0 |
+| `assets/gear/kaykit-adventurers/shield_round.gltf` | Adventurers Character Pack: shield_round | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 284 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0 |
+| `assets/gear/kaykit-adventurers/shield_square.gltf` | Adventurers Character Pack: shield_square | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 262 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0 |
+| `assets/gear/kaykit-adventurers/staff.gltf` | Adventurers Character Pack: staff | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 440 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0 |
+| `assets/gear/kaykit-adventurers/sword_1handed.gltf` | Adventurers Character Pack: sword_1handed | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 300 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0 |
+| `assets/gear/kaykit-adventurers/sword_2handed.gltf` | Adventurers Character Pack: sword_2handed | Kay Lousberg (KayKit) | CC0 1.0 | 3.0 KB | yes | 412 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0 |
 
 Total: 96 models and 130 files, about 3.4 MB (texture maps included).
 
