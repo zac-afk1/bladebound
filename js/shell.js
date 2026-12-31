@@ -4,7 +4,7 @@
 // window.__bladebound.player is read defensively: nothing here throws when that data is missing.
 
 import * as save from './save.js';
-import { rarityMeta } from './loot.js';
+import { rarityMeta, normalizeGear, gearStatLabel } from './loot.js';
 import { CLASSES } from './classes.js';
 
 const RING_LEN = 2 * Math.PI * 18;
@@ -131,14 +131,16 @@ function readCooldown(player, state) {
 function bestItemText(best) {
   if (!best || !best.name) return { text: 'None yet', color: '' };
   const meta = rarityMeta(best.rarity);
-  const suffix = best.value > 0 ? ` · +${best.value} ${best.slot === 'armour' ? 'HP' : 'ATK'}` : '';
-  return { text: best.name + suffix, color: meta ? meta.color : '' };
+  const item = normalizeGear(best);
+  const label = item ? gearStatLabel(item) : '';
+  return { text: label ? `${best.name} · ${label}` : best.name, color: meta ? meta.color : '' };
 }
 
 function gearName(gear) {
-  if (!gear || !gear.name) return { text: 'None', color: '' };
-  const meta = rarityMeta(gear.rarity);
-  return { text: gear.name, color: meta ? meta.color : '' };
+  const item = normalizeGear(gear);
+  if (!item) return { text: 'None', color: '' };
+  const meta = rarityMeta(item.rarity);
+  return { text: item.name, color: meta ? meta.color : '' };
 }
 
 export class Shell {
@@ -210,12 +212,15 @@ export class Shell {
         <div class="panel-best"><span>Best item</span><strong id="panel-best">None yet</strong></div>
         <h3 class="panel-title">Equipped</h3>
         <div class="panel-gear"><span>Weapon</span><strong id="panel-weapon">None</strong></div>
-        <div class="panel-gear"><span>Armour</span><strong id="panel-armour">None</strong></div>`;
+        <div class="panel-gear"><span>Armour</span><strong id="panel-armour">None</strong></div>
+        <div class="panel-gear"><span>Helm</span><strong id="panel-helm">None</strong></div>
+        <div class="panel-gear"><span>Ring</span><strong id="panel-ring">None</strong></div>`;
       hud.appendChild(panel);
       this.panelRefs = {
         cls: el('panel-class'), level: el('panel-level'), kills: el('panel-kills'),
         gold: el('panel-gold'), time: el('panel-time'), best: el('panel-best'),
         weapon: el('panel-weapon'), armour: el('panel-armour'),
+        helm: el('panel-helm'), ring: el('panel-ring'),
       };
     }
   }
@@ -526,10 +531,12 @@ export class Shell {
     if (!p || !state) return;
     const run = state.run || {};
     const best = bestItemText(run.bestItem);
-    const weapon = gearName(state.equipped && state.equipped.weapon);
-    const armour = gearName(state.equipped && state.equipped.armour);
+    const eq = state.equipped || {};
+    const worn = { weapon: gearName(eq.weapon), armour: gearName(eq.armour), helm: gearName(eq.helm), ring: gearName(eq.ring) };
     const time = formatTime(run.time);
-    const key = [cls, state.level, run.kills || 0, run.goldFound || 0, time, best.text, best.color, weapon.text, weapon.color, armour.text, armour.color].join('|');
+    const key = [cls, state.level, run.kills || 0, run.goldFound || 0, time, best.text, best.color,
+      worn.weapon.text, worn.weapon.color, worn.armour.text, worn.armour.color,
+      worn.helm.text, worn.helm.color, worn.ring.text, worn.ring.color].join('|');
     if (key === this._panelKey) return;
     this._panelKey = key;
     setText(p.cls, cls);
@@ -539,10 +546,12 @@ export class Shell {
     setText(p.time, time);
     setText(p.best, best.text);
     p.best.style.color = best.color || '';
-    setText(p.weapon, weapon.text);
-    p.weapon.style.color = weapon.color || '';
-    setText(p.armour, armour.text);
-    p.armour.style.color = armour.color || '';
+    for (const slot of ['weapon', 'armour', 'helm', 'ring']) {
+      const ref = p[slot];
+      if (!ref) continue;
+      setText(ref, worn[slot].text);
+      ref.style.color = worn[slot].color || '';
+    }
   }
 
   /** Cheap per-frame refresh. Safe when window.__bladebound.player is missing. */
