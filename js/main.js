@@ -9,6 +9,7 @@ import { EnemyManager } from './enemies.js';
 import { LootManager, generateGear, gearStatLabel, rarityMeta, gearScore } from './loot.js';
 import { UI } from './ui.js';
 import { Shell } from './shell.js';
+import { createCharWindow } from './char-window.js';
 import { heroLoadInfo } from './hero-real.js';
 
 // Hit feel modules are optional: load them if they exist, then guard every call so a
@@ -164,6 +165,15 @@ function boot() {
   const canvas = document.getElementById('game-canvas');
   const ui = new UI();
   const shell = new Shell({ ui });
+  const charWindow = createCharWindow({
+    root: document.getElementById('char-window'),
+    bagButton: ui.buttons.bag,
+    onClose: () => closeBag(),
+    onChange: () => {
+      ui.updateHud(state, player);
+      saveNow();
+    },
+  });
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -460,6 +470,7 @@ function boot() {
       ui.showLevelUp(state.level);
       floatAt(player.pos.x, 2.55, player.pos.z, 'LEVEL UP', 'heal');
       addShake(0.2);
+      charWindow.refresh();
     }
 
     if (boss) {
@@ -587,25 +598,6 @@ function boot() {
     return false;
   }
 
-  ui.onEquipFromBag = (index) => {
-    if (mode !== 'bag') return;
-    const gear = state.bag[index];
-    if (!gear) return;
-    const old = state.equipped[gear.slot];
-    state.equipped[gear.slot] = gear;
-    if (old) state.bag[index] = old;
-    else state.bag.splice(index, 1);
-    player.recalcStats(true);
-    const meta = rarityMeta(gear.rarity);
-    ui.renderBag(player, state);
-    ui.updateHud(state, player);
-    ui.toast(`Equipped ${gear.name} · ${gearStatLabel(gear)}`, { color: meta.color, icon: gearIcon(gear.slot) });
-    if (state.hp <= 0) state.hp = 1;
-    saveNow();
-  };
-
-  ui.onBagClose = () => closeBag();
-
   // ------------------------------------------------------------ run flow
   function markDirty() { saveDirty = true; }
 
@@ -652,6 +644,7 @@ function boot() {
   }
 
   function beginRun(isNew, slotIndex) {
+    if (charWindow.isOpen()) charWindow.close();
     if (typeof slotIndex === 'number' && slotIndex >= 0 && slotIndex < save.SLOT_COUNT) activeSlot = Math.floor(slotIndex);
     if (isNew) {
       if (activeSlot < 0 || activeSlot >= save.SLOT_COUNT) activeSlot = Math.max(0, save.firstEmptySlot());
@@ -695,6 +688,7 @@ function boot() {
   }
 
   function showTitle() {
+    if (charWindow.isOpen()) charWindow.close();
     mode = 'title';
     hasRunStarted = false;
     state = save.newState();
@@ -734,19 +728,27 @@ function boot() {
     resetInput();
   }
 
-  function openBag() {
-    if (mode !== 'playing') return;
+  /** Open the character + inventory window. Defaults to the Inventory tab. */
+  function openBag(opts = {}) {
+    const requested = opts && typeof opts === 'object' && typeof opts.tab === 'string' ? opts.tab : null;
+    if (mode === 'bag') {
+      if (requested) charWindow.setTab(requested, { focusGrid: true });
+      return;
+    }
+    if (mode !== 'playing' && mode !== 'paused') return;
+    if (mode === 'paused') ui.showPause(false);
     mode = 'bag';
     resetInput();
-    ui.openBag(player, state);
+    charWindow.open(player, state, { tab: requested || 'inventory' });
   }
 
   function closeBag() {
     if (mode !== 'bag') return;
-    ui.closeBag();
+    charWindow.close();
     mode = 'playing';
     resetInput();
     saveNow();
+    try { if (ui.buttons.bag) ui.buttons.bag.focus({ preventScroll: true }); } catch (error) { /* focus is optional */ }
   }
 
   function onPlayerDeath() {
@@ -844,8 +846,9 @@ function boot() {
       onConfirm: () => { beginRun(true); },
     });
   });
-  ui.buttons.bag.addEventListener('click', openBag);
-  ui.buttons.bagClose.addEventListener('click', closeBag);
+  ui.buttons.bag.addEventListener('click', () => { if (mode === 'bag') closeBag(); else openBag(); });
+  const pauseBagBtn = document.getElementById('btn-pause-bag');
+  if (pauseBagBtn) pauseBagBtn.addEventListener('click', () => openBag({ tab: 'char' }));
   ui.buttons.pause.addEventListener('click', openPause);
   ui.buttons.retry.addEventListener('click', respawnAtGate);
   ui.buttons.keepPlaying.addEventListener('click', () => {
@@ -887,7 +890,7 @@ function boot() {
     if (code === 'KeyB') {
       if (ui.isConfirmOpen() || shell.anyOpen()) return;
       e.preventDefault();
-      if (mode === 'playing') openBag();
+      if (mode === 'playing' || mode === 'paused') openBag();
       else if (mode === 'bag') closeBag();
       return;
     }
@@ -1165,6 +1168,7 @@ function boot() {
         addShake(0.2);
         ui.showLevelUp(state.level);
         ui.updateHud(state, player);
+        charWindow.refresh();
       }
       return gained;
     },
@@ -1174,6 +1178,8 @@ function boot() {
       return g;
     },
     openPause, closePause, openBag, closeBag, respawnAtGate,
+    charWindow, openCharWindow: openBag, closeCharWindow: closeBag,
+    toggleCharWindow: () => (mode === 'bag' ? closeBag() : openBag()),
     saveNow, readSave: () => save.readSave(),
     stats: () => ({
       calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
