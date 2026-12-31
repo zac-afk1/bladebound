@@ -23,7 +23,8 @@ The dungeon has 8 rooms (ids 0 to 7): 0 Ashen Gate, 1 Hall of Bones, 2 The Ossua
 | `css/style.css` | All layout and styling, including the phone rules. |
 | `js/main.js` | Boot, loop, game state, input, camera, particles, save flow, hit-feel wiring. |
 | `js/models.js` | Every 3D model, built from Three.js primitives. |
-| `js/models-classes.js` | Models for the four hero classes. |
+| `js/models-classes.js` | Models for the four hero classes. Falls back to the code-built heroes. |
+| `js/hero-real.js` | Real skinned hero (Quaternius body + animations), per-class gear attached to the bones, animation state controller, preload and fallback. |
 | `js/models-monsters.js` | Models for the new monsters and the Bone Warden. New monster models go here. |
 | `js/world.js` | Room and corridor data, walls, props, chests, collisions. 8 rooms, ids 0 to 7. |
 | `js/player.js` | Hero movement, combo, dodge, HP, XP, gear stats, poses. |
