@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bladebound · active ability tests</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 16px; font: 15px/1.4 system-ui, -apple-system, sans-serif;
+      background: #141a26; color: #e8eef8;
+    }
+    main { max-width: 760px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 4px; color: #ffd27a; }
+    p.lead { margin: 0 0 14px; color: #a9b6c9; }
+    .summary { padding: 10px 12px; border-radius: 8px; font-weight: 700; margin-bottom: 12px; }
+    .summary.ok { background: #1d3a2a; color: #8ff0b0; }
+    .summary.bad { background: #4a1f24; color: #ffb0b8; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li {
+      display: flex; gap: 10px; align-items: flex-start;
+      padding: 8px 10px; border-radius: 8px; background: #1c2434; margin-bottom: 6px;
+      overflow-wrap: anywhere;
+    }
+    li .mark { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; text-align: center; line-height: 20px; font-weight: 700; font-size: 13px; }
+    li.pass .mark { background: #2a6a45; color: #c8ffd8; }
+    li.fail .mark { background: #7a2733; color: #ffd6da; }
+    li .name { font-weight: 600; }
+    li .detail { color: #ffb0b8; font-size: 13px; margin-top: 2px; white-space: pre-wrap; }
+    footer { margin-top: 14px; color: #8595ab; font-size: 13px; }
+    @media (min-width: 900px) { body { padding: 28px; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Active ability tests</h1>
+  <p class="lead">Stub player and ctx. Each check calls one cast from js/class-abilities.js.</p>
+  <div id="summary" class="summary">Running…</div>
+  <ul id="list"></ul>
+  <footer>Refresh to run again. No game files are loaded on this page.</footer>
+</main>
+<script type="module">
+import { ABILITIES, BUFF_FIELDS } from './js/class-abilities.js';
+
+const NOW = () => performance.now();
+const near = (a, b, eps = 0.02) => Math.abs(a - b) <= eps;
+const NODE_IDS = ['warrior-whirl', 'warrior-shout', 'rogue-volley', 'rogue-shadow', 'mage-frost', 'mage-chain', 'cleric-smite', 'cleric-aegis'];
+const CLIPS = ['Slash_A', 'Slash_B', 'Slash_C', 'Heavy', 'Cast', 'Roll'];
+
+function makePlayer(over = {}) {
+  const p = {
+    pos: { x: 0, z: 0 }, facing: 0, damage: 20, maxHp: 100, hp: 50,
+    model: { rotation: { y: 0 } },
+    rings: [], projectiles: [], flashes: [], healed: [],
+    _spawnRing(x, z, color, from, to, dur = 0, delay = 0) { p.rings.push({ x, z, color, from, to, dur, delay }); },
+    _spawnFlash(x, z, to, dur) { p.flashes.push({ x, z, to, dur }); },
+    _spawnProjectile(o) { p.projectiles.push(o); },
+    heal(n) { p.hp = Math.min(p.maxHp, p.hp + n); p.healed.push(n); },
+    ...over,
+  };
+  return p;
+}
+
+function makeEnemy(x, z, radius = 0.5) {
+  return {
+    pos: { x, z }, radius, dead: false, def: { knockScale: 1 }, knockX: 0, knockZ: 0, hits: [],
+    takeDamage(amount, dx, dz, kb, heavy) { this.hits.push({ amount, dx, dz, kb, heavy }); return { killed: false, dealt: Math.round(amount) }; },
+  };
+}
+
+function makeCtx(player, enemies = [], target = null) {
+  const c = {
+    swings: [], strikes: [], knocks: [], moves: [],
+    findAim(pos) {
+      c.findAim.lastTarget = target;
+      return target ? Math.atan2(target.pos.x - pos.x, target.pos.z - pos.z) : null;
+    },
+    onSwing(s) { c.swings.push(s); },
+    getEnemies() { return enemies; },
+    hitEnemy(e, amount, opts) { c.strikes.push({ enemy: e, amount, ...opts }); },
+    knockEnemy(e, dx, dz, kb) { c.knocks.push({ enemy: e, dx, dz, kb }); },
+    movePlayer(dx, dz) { player.pos.x += dx; player.pos.z += dz; c.moves.push({ dx, dz }); return true; },
+  };
+  return c;
+}
+
+const tests = [];
+function test(name, fn) { tests.push({ name, fn }); }
+function ok(cond, msg) { if (!cond) throw new Error(msg || 'check failed'); }
+
+test('ABILITIES has the 8 node ids and valid skill data', () => {
+  const keys = Object.keys(ABILITIES).sort();
+  ok(JSON.stringify(keys) === JSON.stringify([...NODE_IDS].sort()), 'keys: ' + keys.join(', '));
+  for (const id of NODE_IDS) {
+    const s = ABILITIES[id];
+    ok(s.id === id, id + ': id');
+    ok(typeof s.name === 'string' && s.name.length > 0, id + ': name');
+    ok(typeof s.cooldown === 'number' && s.cooldown > 0, id + ': cooldown');
+    ok(typeof s.castTime === 'number' && s.castTime > 0, id + ': castTime');
+    ok(CLIPS.includes(s.clip), id + ': clip ' + s.clip);
+    ok(s.icon.startsWith('<svg') && s.icon.includes('viewBox="0 0 24 24"') && s.icon.endsWith('</svg>'), id + ': icon');
+    ok(typeof s.desc === 'string' && s.desc.length > 5, id + ': desc');
+    ok(typeof s.cast === 'function', id + ': cast');
+  }
+});
+
+test('BUFF_FIELDS lists the buff, shield and slow fields', () => {
+  for (const k of ['player._bbBuff', 'player._bbShield', 'enemy.slowUntil', 'enemy.slowMult']) {
+    ok(BUFF_FIELDS[k] && typeof BUFF_FIELDS[k].meaning === 'string', 'missing ' + k);
+  }
+});
+
+test('Whirlwind hits all around: arcCos -1, range 2.8, x1.9, knockback 4', () => {
+  const p = makePlayer();
+  const c = makeCtx(p);
+  ABILITIES['warrior-whirl'].cast(p, c);
+  ok(c.swings.length === 1, 'swings ' + c.swings.length);
+  const s = c.swings[0];
+  ok(s.arcCos === -1, 'arcCos ' + s.arcCos);
+  ok(near(s.range, 2.8), 'range ' + s.range);
+  ok(near(s.damage, 38), 'damage ' + s.damage);
+  ok(s.knockback === 4, 'knockback ' + s.knockback);
+  ok(s.heavy === true, 'heavy');
+  ok(s.origin === p.pos, 'origin');
+  ok(p.rings.length === 2, 'rings ' + p.rings.length);
+});
+
+test('War Cry: no damage, knocks back within 3.5, sets _bbBuff 1.35 for 5 s', () => {
+  const p = makePlayer();
+  const a = makeEnemy(1, 0), b = makeEnemy(0, 3), far = makeEnemy(5, 0);
+  const c = makeCtx(p, [a, b, far]);
+  const t0 = NOW();
+  ABILITIES['warrior-shout'].cast(p, c);
+  ok(c.swings.length === 0, 'must not call onSwing (it would deal 1 damage)');
+  ok(c.knocks.length === 2, 'knocks ' + c.knocks.length);
+  ok(c.knocks.every((k) => k.kb === 5), 'knockback 5');
+  ok(!c.knocks.some((k) => k.enemy === far), 'far enemy must not be pushed');
+  ok(p._bbBuff && p._bbBuff.damageMult === 1.35, 'buff mult');
+  const left = p._bbBuff.until - t0;
+  ok(left > 4900 && left <= 5150, 'buff time ' + left);
+  ok(p.rings.length === 3, 'rings ' + p.rings.length);
+});
+
+test('War Cry falls back to enemy.knockX / knockZ without ctx.knockEnemy', () => {
+  const p = makePlayer();
+  const a = makeEnemy(0, 2);
+  const c = { getEnemies: () => [a] };
+  ABILITIES['warrior-shout'].cast(p, c);
+  ok(near(a.knockZ, 5, 0.01), 'knockZ ' + a.knockZ);
+  ok(Math.abs(a.knockX) < 0.001, 'knockX ' + a.knockX);
+});
+
+test('Arrow Volley: 3 arrows at -18, 0, +18 deg, one narrow hit and one arrow each', () => {
+  const p = makePlayer();
+  const target = makeEnemy(0, 5);
+  const c = makeCtx(p, [], target);
+  ABILITIES['rogue-volley'].cast(p, c);
+  ok(c.swings.length === 3, 'swings ' + c.swings.length);
+  ok(p.projectiles.length === 3, 'projectiles ' + p.projectiles.length);
+  const want = [-18, 0, 18].map((d) => d * Math.PI / 180);
+  for (let i = 0; i < 3; i++) {
+    const s = c.swings[i], pr = p.projectiles[i];
+    ok(near(s.facing, want[i], 0.001), 'swing angle ' + s.facing);
+    ok(near(s.dirX, Math.sin(want[i]), 0.001) && near(s.dirZ, Math.cos(want[i]), 0.001), 'swing dir ' + i);
+    ok(near(s.arcCos, Math.cos(9 * Math.PI / 180), 0.001), 'narrow cone');
+    ok(near(s.range, 5), 'range ' + s.range);
+    ok(near(s.damage, 20), 'damage ' + s.damage);
+    ok(pr.kind === 'arrow', 'kind ' + pr.kind);
+    ok(near(pr.dx, Math.sin(want[i]), 0.001) && near(pr.dz, Math.cos(want[i]), 0.001), 'arrow dir ' + i);
+    ok(near(pr.distance, 5), 'arrow distance ' + pr.distance);
+  }
+});
+
+test('Arrow Volley with no target shoots 12 units forward', () => {
+  const p = makePlayer();
+  const c = makeCtx(p);
+  ABILITIES['rogue-volley'].cast(p, c);
+  ok(c.swings.every((s) => near(s.range, 12)), 'range 12');
+});
+
+test('Shadow Dash: moves 6 units forward and cuts foes passed within 1.4', () => {
+  const p = makePlayer();
+  const a = makeEnemy(1.0, 3), b = makeEnemy(3.0, 3), c1 = makeEnemy(0, 5.1), behind = makeEnemy(0, -2.5);
+  const c = makeCtx(p, [a, b, c1, behind], null);
+  ABILITIES['rogue-shadow'].cast(p, c);
+  ok(near(p.pos.x, 0, 0.001) && near(p.pos.z, 6, 0.001), 'end ' + p.pos.x + ',' + p.pos.z);
+  ok(c.moves.length === 12, 'steps ' + c.moves.length);
+  ok(near(Math.hypot(c.moves[0].dx, c.moves[0].dz), 0.5, 0.001), 'step size');
+  ok(c.strikes.length === 2, 'strikes ' + c.strikes.length);
+  ok(c.strikes.every((s) => s.enemy === a || s.enemy === c1), 'right foes');
+  ok(c.strikes.every((s) => near(s.amount, 26)), 'damage ' + c.strikes[0].amount);
+  ok(p.rings.length === 3, 'rings ' + p.rings.length);
+});
+
+test('Shadow Dash without ctx.movePlayer uses the world clamp and stops at walls', () => {
+  const p = makePlayer({ pos: { x: 0, z: 5.2 } });
+  const c = makeCtx(p);
+  delete c.movePlayer;
+  ABILITIES['rogue-shadow'].cast(p, c);
+  ok(p.pos.z > 5.2, 'moved at all');
+  ok(p.pos.z <= 8.5, 'stopped before wall, z=' + p.pos.z.toFixed(2));
+});
+
+test('Frost Nova: 360 ring at 3.2, x1.2, slows foes in range', () => {
+  const p = makePlayer();
+  const a = makeEnemy(2, 0), b = makeEnemy(0, 3.5), far = makeEnemy(6, 0);
+  const c = makeCtx(p, [a, b, far]);
+  const t0 = NOW();
+  ABILITIES['mage-frost'].cast(p, c);
+  ok(c.swings.length === 1, 'swings');
+  const s = c.swings[0];
+  ok(s.arcCos === -1, 'arcCos ' + s.arcCos);
+  ok(near(s.range, 3.2), 'range ' + s.range);
+  ok(near(s.damage, 24), 'damage ' + s.damage);
+  for (const e of [a, b]) {
+    ok(e.slowMult === 0.5, 'slowMult ' + e.slowMult);
+    const left = e.slowUntil - t0;
+    ok(left > 2900 && left <= 3150, 'slowUntil ' + left);
+  }
+  ok(far.slowUntil === undefined, 'far enemy must not be slowed');
+  ok(p.rings.length === 3, 'rings ' + p.rings.length);
+  ok(p.rings[0].color === 0x9fe3ff, 'icy colour');
+});
+
+test('Chain Lightning: aimed target then 3 jumps within 4, x1.4 each', () => {
+  const p = makePlayer();
+  const e1 = makeEnemy(0, 3), e2 = makeEnemy(0, 6), e3 = makeEnemy(3, 6), e4 = makeEnemy(3, 9.4), far = makeEnemy(12, 12);
+  const c = makeCtx(p, [e1, e2, e3, e4, far], e1);
+  ABILITIES['mage-chain'].cast(p, c);
+  ok(c.swings.length === 1, 'first hit swings ' + c.swings.length);
+  const s = c.swings[0];
+  ok(near(s.damage, 28), 'damage ' + s.damage);
+  ok(near(s.range, 3.6), 'range ' + s.range);
+  ok(c.strikes.length === 3, 'jumps ' + c.strikes.length);
+  ok(c.strikes.map((x) => x.enemy).join() === [e2, e3, e4].join(), 'jump order');
+  ok(c.strikes.every((x) => near(x.amount, 28)), 'jump damage');
+  ok(p.rings.length > 8, 'bolt rings ' + p.rings.length);
+  ok(p.projectiles.length === 0, 'no projectile with a target');
+});
+
+test('Chain Lightning with no target sends a bolt 8 units forward', () => {
+  const p = makePlayer();
+  const c = makeCtx(p);
+  ABILITIES['mage-chain'].cast(p, c);
+  ok(c.swings.length === 0, 'no instant swings');
+  ok(p.projectiles.length === 1, 'projectiles ' + p.projectiles.length);
+  const pr = p.projectiles[0];
+  ok(pr.kind === 'firebolt', 'kind ' + pr.kind);
+  ok(near(pr.distance, 8), 'distance ' + pr.distance);
+  ok(near(pr.dz, 1) && near(pr.dx, 0), 'forward');
+  ok(near(pr.damage, 28), 'damage ' + pr.damage);
+  ok(p.rings.length > 3, 'rings ' + p.rings.length);
+});
+
+test('Smite: 130 deg cone in front, range 3.2, x2.0, knockback 5, gold dome', () => {
+  const p = makePlayer();
+  const c = makeCtx(p);
+  ABILITIES['cleric-smite'].cast(p, c);
+  ok(c.swings.length === 1, 'swings');
+  const s = c.swings[0];
+  ok(near(s.arcCos, Math.cos(65 * Math.PI / 180), 0.001), 'arcCos ' + s.arcCos);
+  ok(near(s.range, 3.2), 'range ' + s.range);
+  ok(near(s.damage, 40), 'damage ' + s.damage);
+  ok(s.knockback === 5, 'knockback ' + s.knockback);
+  ok(s.heavy === true, 'heavy');
+  ok(near(s.dirX, 0, 0.001) && near(s.dirZ, 1, 0.001), 'forward');
+  ok(p.rings.length === 2, 'rings ' + p.rings.length);
+  ok(p.rings[0].color === 0xffe08a, 'gold ring');
+  ok(p.flashes.length === 1, 'flash');
+});
+
+test('Aegis: heals 10% now, sets _bbShield 35% for 4 s, pulsing rings', () => {
+  const p = makePlayer();
+  const c = makeCtx(p);
+  const t0 = NOW();
+  ABILITIES['cleric-aegis'].cast(p, c);
+  ok(p.hp === 60, 'hp ' + p.hp);
+  ok(p.healed.length === 1 && p.healed[0] === 10, 'heal ' + p.healed[0]);
+  ok(p._bbShield && p._bbShield.amount === 35, 'shield amount ' + (p._bbShield && p._bbShield.amount));
+  const left = p._bbShield.until - t0;
+  ok(left > 3900 && left <= 4150, 'shield time ' + left);
+  ok(p.rings.length === 4, 'rings ' + p.rings.length);
+  const delays = p.rings.map((r) => r.delay);
+  ok(delays[1] > delays[0] && delays[2] > delays[1] && delays[3] > delays[2], 'pulsing delays ' + delays.join());
+  ok(p.flashes.length === 1, 'flash');
+});
+
+test('Every cast fails soft with empty, missing or throwing ctx and no player helpers', () => {
+  const bare = () => ({ pos: { x: 0, z: 0 }, facing: 0, damage: 20, maxHp: 100, hp: 50 });
+  const throwingCtx = {
+    findAim() { throw new Error('findAim'); },
+    onSwing() { throw new Error('onSwing'); },
+    getEnemies() { throw new Error('getEnemies'); },
+    hitEnemy() { throw new Error('hitEnemy'); },
+    knockEnemy() { throw new Error('knockEnemy'); },
+    movePlayer() { throw new Error('movePlayer'); },
+  };
+  for (const id of NODE_IDS) {
+    ABILITIES[id].cast(bare(), {});
+    ABILITIES[id].cast(bare(), undefined);
+    ABILITIES[id].cast(bare(), null);
+    ABILITIES[id].cast(bare(), throwingCtx);
+    ABILITIES[id].cast(makePlayer(), throwingCtx);
+  }
+});
+
+const listEl = document.getElementById('list');
+const sumEl = document.getElementById('summary');
+let passed = 0, failed = 0;
+const results = [];
+for (const t of tests) {
+  let error = null;
+  try { t.fn(); } catch (e) { error = e && e.message ? e.message : String(e); }
+  if (error) failed++; else passed++;
+  results.push({ name: t.name, ok: !error, error });
+  const li = document.createElement('li');
+  li.className = error ? 'fail' : 'pass';
+  const mark = document.createElement('span');
+  mark.className = 'mark';
+  mark.textContent = error ? '✕' : '✓';
+  const body = document.createElement('div');
+  const name = document.createElement('div');
+  name.className = 'name';
+  name.textContent = t.name;
+  body.appendChild(name);
+  if (error) {
+    const detail = document.createElement('div');
+    detail.className = 'detail';
+    detail.textContent = error;
+    body.appendChild(detail);
+  }
+  li.append(mark, body);
+  listEl.appendChild(li);
+}
+sumEl.className = 'summary ' + (failed ? 'bad' : 'ok');
+sumEl.textContent = failed
+  ? `${failed} failed, ${passed} passed`
+  : `All ${passed} checks passed`;
+window.__ABILITY_TESTS = { passed, failed, results };
+</script>
+</body>
+</html>
