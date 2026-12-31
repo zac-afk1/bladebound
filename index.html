@@ -11,6 +11,15 @@
   <title>Bladebound — Emberdeep</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./css/style.css">
+  <!-- Import map for the GLB pipeline (js/glb.js). The game's own relative imports are unchanged. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./js/vendor/three.module.js",
+        "three/addons/": "./js/vendor/"
+      }
+    }
+  </script>
   <script type="module" src="./js/main.js"></script>
 </head>
 <body>
@@ -133,7 +142,7 @@
       <div class="title-content">
         <p class="title-eyebrow"><span></span> A dungeon hack &amp; slash <span></span></p>
         <h1 class="logo" aria-label="Bladebound"><span class="logo-blade">BLADE</span><span class="logo-bound">BOUND</span></h1>
-        <p class="title-tagline">Eight chambers. One buried king.<br>Take up your blade.</p>
+        <p class="title-tagline">Six chambers. One buried king.<br>Take up your blade.</p>
         <div class="title-actions">
           <button id="btn-new" type="button" class="btn btn-primary btn-big">
             <svg class="icon" aria-hidden="true"><use href="#i-sword"></use></svg>
