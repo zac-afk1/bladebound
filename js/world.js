@@ -476,7 +476,7 @@ export function moveCircle(pos, dx, dz, radius, colliders = activeColliders) {
   const ox = pos.x, oz = pos.z;
   if (dx === 0 && dz === 0) return false;
   const nx = ox + dx, nz = oz + dz;
-  if (canStand(nx, nz, radius, colliders)) { pos.x = nx; pos.z = oz; pos.z = nz; return true; }
+  if (canStand(nx, nz, radius, colliders)) { pos.x = nx; pos.z = nz; return true; }
   if (Math.abs(dx) > 0.0001 && canStand(nx, oz, radius, colliders)) { pos.x = nx; return true; }
   if (Math.abs(dz) > 0.0001 && canStand(ox, nz, radius, colliders)) { pos.z = nz; return true; }
   return false;
