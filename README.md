@@ -32,6 +32,7 @@ The dungeon has 8 rooms (ids 0 to 7): 0 Ashen Gate, 1 Hall of Bones, 2 The Ossua
 | `js/classes.js` | Class table: stats, attacks, skills, poses. |
 | `js/class-ui.js` | Class picker, SKILL button, `E` key and cooldown ring. |
 | `js/enemies.js` | Monster types, AI, hit flash, death, mini boss, boss. |
+| `js/enemies-models.js` | Real rigged monster models from `assets/monsters/` (lazy load, clone reuse, clip state, fallback to the code shapes). |
 | `js/loot.js` | Gear names and stats, rarity table, gold and gear drops. |
 | `js/inventory.js` | Four worn slots, satchel cap, equip and salvage rules. |
 | `js/ui.js` | HUD updates, satchel cards, toasts, banners, floating numbers. |
