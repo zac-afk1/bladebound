@@ -242,6 +242,7 @@ export function createCharSheet(mountEl, options = {}) {
   let heroView = null;
   let heroClass = null;
   let heroToken = 0;
+  let lastGear = null;
 
   function onRootClick(event) {
     if (destroyed) return;
@@ -296,7 +297,7 @@ export function createCharSheet(mountEl, options = {}) {
       if (!mod || typeof mod.mountHeroPreview !== 'function') {
         throw new Error('hero-preview.js has no mountHeroPreview');
       }
-      const view = mod.mountHeroPreview(stage, { classId });
+      const view = mod.mountHeroPreview(stage, { classId, gear: lastGear });
       if (destroyed) {
         try { if (view && view.setActive) view.setActive(false); } catch (e) { /* ignore */ }
         try { if (view && view.dispose) view.dispose(); } catch (e) { /* ignore */ }
@@ -308,6 +309,9 @@ export function createCharSheet(mountEl, options = {}) {
       showFallback(false);
       if (heroView && typeof heroView.setSpin === 'function') {
         try { heroView.setSpin(true); } catch (e) { /* spinning is optional */ }
+      }
+      if (heroView && typeof heroView.setGear === 'function') {
+        try { heroView.setGear(lastGear); } catch (e) { /* gear display is optional */ }
       }
     } catch (err) {
       if (destroyed || token !== heroToken) return;
@@ -329,6 +333,9 @@ export function createCharSheet(mountEl, options = {}) {
     heroClass = classId;
     if (typeof heroView.setClass === 'function') {
       try { heroView.setClass(classId); } catch (err) { /* keep the current model */ }
+    }
+    if (typeof heroView.setGear === 'function') {
+      try { heroView.setGear(lastGear); } catch (err) { /* gear display is optional */ }
     }
     const stage = refs.stage;
     if (stage) stage.setAttribute('aria-label', `Hero preview: ${CLASSES[classId] ? CLASSES[classId].name : classId}`);
@@ -488,7 +495,9 @@ export function createCharSheet(mountEl, options = {}) {
     const payload = next && typeof next === 'object' ? next : {};
     const state = payload.state && typeof payload.state === 'object' ? payload.state : {};
     const player = payload.player && typeof payload.player === 'object' ? payload.player : {};
-    equipped = state.equipped && typeof state.equipped === 'object' ? state.equipped : {};
+    const rawGear = state.equipped;
+    lastGear = rawGear && typeof rawGear === 'object' && !Array.isArray(rawGear) ? rawGear : null;
+    equipped = lastGear || {};
 
     // Class info: the player wins, then the state, then the default class.
     let classId = DEFAULT_CLASS;
@@ -514,6 +523,9 @@ export function createCharSheet(mountEl, options = {}) {
     renderStats(state, player);
     renderSkill(cls);
     syncHero(heroClassId);
+    if (heroView && typeof heroView.setGear === 'function') {
+      try { heroView.setGear(lastGear); } catch (err) { /* gear display is optional */ }
+    }
   }
 
   function destroy() {
