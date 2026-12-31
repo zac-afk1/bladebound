@@ -24,7 +24,8 @@ The dungeon has 8 rooms (ids 0 to 7): 0 Ashen Gate, 1 Hall of Bones, 2 The Ossua
 | `js/main.js` | Boot, loop, game state, input, camera, particles, save flow, hit-feel wiring. |
 | `js/models.js` | Every 3D model, built from Three.js primitives. |
 | `js/models-classes.js` | Models for the four hero classes. Falls back to the code-built heroes. |
-| `js/hero-real.js` | Real skinned hero (Quaternius body + animations), per-class gear attached to the bones, animation state controller, preload and fallback. |
+| `js/hero-real.js` | Real skinned hero (Quaternius body + animations), per-class gear attached to the bones, real hand weapon, animation state controller, preload and fallback. |
+| `js/gear-models.js` | Real gear models from `assets/gear/` for the held weapon, floor drops and cached bag/panel thumbnails. Lazy load, shared cache, ref-counted dispose, code-shape fallback. |
 | `js/models-monsters.js` | Models for the new monsters and the Bone Warden. New monster models go here. |
 | `js/world.js` | Room and corridor data, props, chests, collisions. 8 rooms, ids 0 to 7. |
 | `js/rooms-models.js` | Room and corridor art from `assets/dungeon/` (lazy load, clone reuse, fallback to the code-built room). |
@@ -50,7 +51,7 @@ The dungeon has 8 rooms (ids 0 to 7): 0 Ashen Gate, 1 Hall of Bones, 2 The Ossua
 
 - **A new monster type:** add an entry to `ENEMY_TYPES` in `js/enemies.js`, add a builder to `js/models-monsters.js` (new monster models go there), route it in `makeEnemyModel`, then place `{ type: '...', x, z }` in a room in `js/world.js`.
 - **A new room:** add an object to `ROOMS` in `js/world.js` and a connecting entry to `CORRIDORS`. Walls, doors and spawns are derived from the rectangles. The dungeon has 8 rooms (ids 0 to 7). Update the room clamp in `js/save.js` if you go past 8 rooms.
-- **New gear:** edit `NAMES` and the value ranges in `js/loot.js`. A gear item is `{ id, slot, rarity, name, stat, value }`.
+- **New gear:** edit `NAMES` and the value ranges in `js/loot.js`. A gear item is `{ id, slot, rarity, name, stat, value }`. Real model choices per slot, rarity and weapon kind live in `js/gear-models.js`.
 - **A new class:** the hero is one model with named joints in `userData`. Copy `makeHero` in `js/models.js` and the pose code in `js/player.js`.
 
 ## Debug hook
