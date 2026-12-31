@@ -1,0 +1,33 @@
+/* Bladebound hero portraits: layout rules for the inline SVG busts.
+   Injected by js/portrait.js as <link id="portrait-css" href="./css/portrait.css">.
+   The SVG itself carries a transparent background and no frame. */
+
+.bb-portrait {
+  display: inline-block;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.bb-portrait > svg.bb-portrait-svg {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Optional painted plaque. Opt in with class="bb-portrait-plaque" on a wrapper. */
+.bb-portrait-plaque {
+  display: inline-grid;
+  place-items: center;
+  padding: 6px;
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 34%, rgba(242, 191, 91, 0.16), transparent 72%),
+    radial-gradient(ellipse 70% 56% at 70% 86%, rgba(86, 119, 200, 0.16), transparent 74%),
+    linear-gradient(180deg, #1b1f30 0%, #111524 48%, #090b14 100%);
+  border: 1px solid rgba(242, 191, 91, 0.42);
+  box-shadow:
+    inset 0 0 0 1px rgba(6, 8, 15, 0.9),
+    inset 0 0 22px rgba(0, 0, 0, 0.6),
+    0 10px 24px rgba(0, 0, 0, 0.45);
+}
