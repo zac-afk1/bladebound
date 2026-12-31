@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070a12">
+  <title>Bladebound — GLB pipeline test</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../../js/vendor/three.module.js",
+        "three/addons/": "../../js/vendor/"
+      }
+    }
+  </script>
+  <style>
+    html, body { margin: 0; height: 100%; background: #070a12; color: #e9e4d6; overflow: hidden;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #panel { position: fixed; left: 10px; top: 10px; max-width: min(360px, calc(100vw - 20px));
+      padding: 10px 12px; border: 1px solid #2a2f3d; border-radius: 10px;
+      background: rgba(7, 10, 18, 0.78); font-size: 12px; line-height: 1.5;
+      backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+    #panel h1 { margin: 0 0 4px; font-size: 13px; letter-spacing: 0.04em; color: #ffb454; }
+    #panel .row { display: flex; justify-content: space-between; gap: 12px; }
+    #panel .k { color: #9aa3b5; }
+    #panel .v { font-variant-numeric: tabular-nums; }
+    #panel .ok { color: #7ee08a; }
+    #panel .bad { color: #ff7b6b; }
+    #controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    #controls button { font: inherit; color: #e9e4d6; background: #1a1f2c; border: 1px solid #353c4f;
+      border-radius: 7px; padding: 5px 9px; cursor: pointer; }
+    #controls button:active { background: #2a3143; }
+    #note { margin-top: 6px; color: #9aa3b5; font-size: 11px; }
+    #fallback { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+      padding: 24px; text-align: center; color: #ffb454; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <canvas id="view" aria-label="GLB pipeline test view"></canvas>
+  <div id="panel">
+    <h1>GLB PIPELINE TEST</h1>
+    <div class="row"><span class="k">Model</span><span id="r-model" class="v">loading…</span></div>
+    <div class="row"><span class="k">Clips</span><span id="r-clips" class="v">–</span></div>
+    <div class="row"><span class="k">File size</span><span id="r-size" class="v">–</span></div>
+    <div class="row"><span class="k">FPS</span><span id="r-fps" class="v">–</span></div>
+    <div class="row"><span class="k">Draw calls</span><span id="r-calls" class="v">–</span></div>
+    <div class="row"><span class="k">Triangles</span><span id="r-tris" class="v">–</span></div>
+    <div class="row"><span class="k">Bones shared by clones</span><span id="r-bones" class="v">–</span></div>
+    <div class="row"><span class="k">Clones move apart</span><span id="r-indep" class="v">–</span></div>
+    <div class="row"><span class="k">Bad URL returns null</span><span id="r-soft" class="v">–</span></div>
+    <div id="controls">
+      <button id="btn-cross" type="button">Crossfade left knight</button>
+      <button id="btn-bad" type="button">Test missing file</button>
+    </div>
+    <div id="note">Left: clone A. Right: clone B. Both come from one loaded model.</div>
+  </div>
+  <div id="fallback">Model did not load. The game would show its code-built art here.</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { loadGLB, cloneGLB, playClip, stopClip, disposeGLB } from '../../js/glb.js';
+
+    const MODEL_URL = './knight.glb';
+    const canvas = document.getElementById('view');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070a12);
+    scene.fog = new THREE.Fog(0x070a12, 8, 20);
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 60);
+
+    // Dark dungeon-like floor with a faint ember glow.
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(14, 48),
+      new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.9, metalness: 0.05 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(24, 24, 0x2c3242, 0x1f2430);
+    grid.position.y = 0.002;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.55;
+    scene.add(grid);
+
+    const warm = new THREE.PointLight(0xff8a3c, 14, 14, 2);
+    warm.position.set(0, 1.4, -3.2);
+    scene.add(warm);
+    scene.add(new THREE.HemisphereLight(0x9fb4ff, 0x1a1410, 1.25));
+    const key = new THREE.DirectionalLight(0xffe2c0, 2.2);
+    key.position.set(2.5, 5, 3.5);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0x6f8cff, 1.1);
+    rim.position.set(-3, 2.5, -3);
+    scene.add(rim);
+
+    const state = {
+      ready: false, model: false, clips: 0, fileSize: null, fps: 0, drawCalls: 0, triangles: 0,
+      bonesShared: null, independent: null, softFail: null, leftClip: 'Walking_A', leftSwitch: false,
+      error: null
+    };
+    window.__pipeline = state;
+
+    const $ = (id) => document.getElementById(id);
+    const fmtBytes = (n) => n == null ? '–' : (n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : (n / 1024).toFixed(0) + ' KB');
+    const setRow = (id, text, cls) => { const el = $(id); el.textContent = text; el.className = 'v' + (cls ? ' ' + cls : ''); };
+
+    const holders = [];
+    let spacing = 0.95;
+    function fitCamera() {
+      const w = window.innerWidth, h = window.innerHeight;
+      const aspect = w / h;
+      renderer.setSize(w, h, false);
+      camera.aspect = aspect;
+      // Pull back on tall phone screens so both knights stay in frame.
+      camera.position.set(0, 2.0, aspect < 0.9 ? 9.6 : 5.0);
+      camera.lookAt(0, 1.0, 0);
+      camera.updateProjectionMatrix();
+      if (holders[0]) holders[0].position.x = -spacing;
+      if (holders[1]) holders[1].position.x = spacing;
+    }
+    fitCamera();
+    window.addEventListener('resize', fitCamera);
+
+    const mixers = [];
+    let leftRoot = null, rightRoot = null, modelRes = null;
+    let leftAction = null;
+    let leftBones = [], rightBones = [];
+    const leftStartQ = [], rightStartQ = [];
+
+    function collectBones(root) {
+      const bones = [];
+      root.traverse((o) => { if (o.isBone) bones.push(o); });
+      return bones;
+    }
+    function maxBoneMove(bones, startQ) {
+      let m = 0;
+      for (let i = 0; i < bones.length; i++) {
+        const a = startQ[i].angleTo(bones[i].quaternion);
+        if (a > m) m = a;
+      }
+      return m;
+    }
+    function firstSkinned(root) {
+      let sm = null;
+      root.traverse((o) => { if (!sm && o.isSkinnedMesh) sm = o; });
+      return sm;
+    }
+
+    async function start() {
+      // Soft-failure proof: bad URL must resolve to null and not throw.
+      try {
+        const bad = await loadGLB('./this-file-does-not-exist.glb');
+        state.softFail = bad === null;
+        setRow('r-soft', bad === null ? 'yes' : 'no', bad === null ? 'ok' : 'bad');
+      } catch (e) {
+        state.softFail = false;
+        setRow('r-soft', 'threw', 'bad');
+      }
+
+      const res = await loadGLB(MODEL_URL);
+      if (!res) {
+        state.error = 'load failed';
+        setRow('r-model', 'FAILED', 'bad');
+        $('fallback').style.display = 'flex';
+        return;
+      }
+      modelRes = res;
+      leftRoot = cloneGLB(res);
+      rightRoot = cloneGLB(res);
+      if (!leftRoot || !rightRoot) {
+        state.error = 'clone failed';
+        setRow('r-model', 'CLONE FAILED', 'bad');
+        return;
+      }
+
+      // Normalise size and put each copy on the floor.
+      const box = new THREE.Box3().setFromObject(leftRoot);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const targetH = 2.0;
+      const s = size.y > 0.001 ? targetH / size.y : 1;
+      const makeHolder = (root, x) => {
+        const holder = new THREE.Group();
+        root.position.set(-center.x, -box.min.y, -center.z);
+        root.scale.setScalar(1);
+        holder.scale.setScalar(s);
+        holder.position.set(x, 0, 0);
+        holder.add(root);
+        scene.add(holder);
+        return holder;
+      };
+      holders.push(makeHolder(leftRoot, -spacing));
+      holders.push(makeHolder(rightRoot, spacing));
+
+      // Clones must not share a skeleton.
+      const smA = firstSkinned(leftRoot), smB = firstSkinned(rightRoot);
+      if (smA && smB && smA.skeleton && smB.skeleton) {
+        const shared = smA.skeleton.bones.some((b, i) => b === smB.skeleton.bones[i]);
+        state.bonesShared = shared;
+        setRow('r-bones', shared ? 'YES (bug)' : 'no', shared ? 'bad' : 'ok');
+      } else {
+        setRow('r-bones', 'no skinned mesh', 'bad');
+      }
+
+      // Separate mixers so each copy animates on its own clock.
+      const mixerA = new THREE.AnimationMixer(leftRoot);
+      const mixerB = new THREE.AnimationMixer(rightRoot);
+      mixers.push(mixerA, mixerB);
+
+      // Same clip, different phase and speed: easy to see they run independently.
+      const names = res.clips.map((c) => c.name);
+      state.clips = names.length;
+      setRow('r-clips', String(names.length), 'ok');
+      const leftName = names.includes('Walking_A') ? 'Walking_A' : names[0];
+      const rightName = names.includes('Running_A') ? 'Running_A' : names[Math.min(1, names.length - 1)];
+      state.leftClip = leftName;
+      leftAction = playClip(mixerA, res.clips, leftName, { loop: true, timeScale: 1.0 });
+      const rightAction = playClip(mixerB, res.clips, rightName, { loop: true, timeScale: 1.0 });
+      if (leftAction) leftAction.time = 0;
+      if (rightAction) rightAction.time = rightAction.getClip().duration * 0.45;
+
+      leftBones = collectBones(leftRoot);
+      rightBones = collectBones(rightRoot);
+      for (const b of leftBones) leftStartQ.push(b.quaternion.clone());
+      for (const b of rightBones) rightStartQ.push(b.quaternion.clone());
+
+      state.model = true;
+      state.ready = true;
+      setRow('r-model', 'loaded', 'ok');
+
+      // File size from the Resource Timing entry (same origin = real bytes).
+      try {
+        const entries = performance.getEntriesByType('resource');
+        const hit = entries.find((e) => e.name.endsWith('/knight.glb') || e.name.endsWith('knight.glb'));
+        const bytes = hit ? (hit.decodedBodySize || hit.transferSize) : null;
+        state.fileSize = bytes || null;
+        setRow('r-size', bytes ? fmtBytes(bytes) : 'unknown', bytes ? '' : '');
+      } catch (e) { setRow('r-size', 'unknown'); }
+
+      $('btn-cross').addEventListener('click', () => {
+        state.leftSwitch = !state.leftSwitch;
+        const nm = state.leftSwitch && names.includes('1H_Melee_Attack_Chop') ? '1H_Melee_Attack_Chop' : leftName;
+        state.leftClip = nm;
+        leftAction = playClip(mixerA, res.clips, nm, { loop: true, fade: 0.25, timeScale: 1.0 });
+      });
+      $('btn-bad').addEventListener('click', async () => {
+        const bad = await loadGLB('./missing-' + Date.now() + '.glb');
+        state.softFail = bad === null;
+        setRow('r-soft', bad === null ? 'yes (after click)' : 'no', bad === null ? 'ok' : 'bad');
+      });
+    }
+
+    // FPS over a rolling window.
+    let frames = 0, fpsT0 = performance.now(), uiT0 = performance.now();
+    const clock = new THREE.Clock();
+
+    function tick() {
+      requestAnimationFrame(tick);
+      const dt = Math.min(clock.getDelta(), 0.1);
+      for (const m of mixers) m.update(dt);
+      renderer.render(scene, camera);
+
+      frames++;
+      const now = performance.now();
+      if (now - fpsT0 >= 500) {
+        state.fps = Math.round((frames * 1000) / (now - fpsT0));
+        frames = 0; fpsT0 = now;
+        state.drawCalls = renderer.info.render.calls;
+        state.triangles = renderer.info.render.triangles;
+        setRow('r-fps', String(state.fps));
+        setRow('r-calls', String(state.drawCalls));
+        setRow('r-tris', state.triangles.toLocaleString('en-US'));
+      }
+      // Independence check: bones from the two clones move by different amounts.
+      if (state.ready && state.independent === null && leftBones.length && rightBones.length && now - uiT0 > 1200) {
+        const dL = maxBoneMove(leftBones, leftStartQ);
+        const dR = maxBoneMove(rightBones, rightStartQ);
+        if (dL > 0.02 && dR > 0.02 && Math.abs(dL - dR) > 0.005) {
+          state.independent = true;
+          state.independentAngles = { left: +dL.toFixed(3), right: +dR.toFixed(3) };
+          setRow('r-indep', 'yes', 'ok');
+        } else if (now - uiT0 > 4000 && (dL > 0.02 || dR > 0.02)) {
+          state.independent = false;
+          setRow('r-indep', 'no', 'bad');
+        }
+      }
+    }
+
+    tick();
+    start();
+  </script>
+</body>
+</html>
