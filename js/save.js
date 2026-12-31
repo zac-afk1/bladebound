@@ -2,6 +2,8 @@
 // and an automatic v1 -> v2 migration. Every read is guarded; nothing here throws.
 
 import { ROOM_COUNT } from './world.js';
+// Gear shape, worn slots and comparison come from js/loot.js so the four slots survive a reload.
+import { SLOTS, normalizeGear, gearScore } from './loot.js';
 
 export const SAVE_KEY = 'bladebound.save.v2';
 export const LEGACY_KEY = 'bladebound.save.v1';
@@ -9,8 +11,11 @@ export const SAVE_VERSION = 2;
 export const MAX_BAG = 8;
 export const SLOT_COUNT = 3;
 
-const RARITIES = ['common', 'uncommon', 'rare', 'epic'];
-const SLOTS = ['weapon', 'armour'];
+function emptyEquipped() {
+  const equipped = {};
+  for (const slot of SLOTS) equipped[slot] = null;
+  return equipped;
+}
 // Room and chest ids follow js/world.js, so new rooms keep loading without an edit here.
 const MAX_ROOM = Math.max(0, (Number.isFinite(ROOM_COUNT) && ROOM_COUNT > 0 ? ROOM_COUNT : 8) - 1);
 const MAX_CHEST = 63;
@@ -36,7 +41,7 @@ export function newState() {
     level: 1,
     xp: 0,
     gold: 0,
-    equipped: { weapon: null, armour: null },
+    equipped: emptyEquipped(),
     bag: [],
     room: 0,
     position: { x: 0, z: 5.2 },
@@ -55,31 +60,20 @@ function text(value, maxLength, fallback = '') {
   return typeof value === 'string' ? value.slice(0, maxLength) : fallback;
 }
 
+/** Any gear shape (old or new) becomes a safe item with an id, four-slot type and stats array. */
 function cleanGear(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const slot = SLOTS.includes(raw.slot) ? raw.slot : null;
-  const rarity = RARITIES.includes(raw.rarity) ? raw.rarity : null;
-  if (!slot || !rarity) return null;
-  return {
-    id: text(raw.id, 48, `saved-${Math.random().toString(36).slice(2, 10)}`),
-    slot,
-    rarity,
-    name: text(raw.name, 48, 'Unknown Relic') || 'Unknown Relic',
-    stat: slot === 'weapon' ? 'attack' : 'vitality',
-    value: Math.round(clamp(raw.value, 1, 999, 1)),
-  };
+  return normalizeGear(raw);
 }
 
+// Best item of the run: an item with a name and a rarity. `score` keeps the ranking stable on reload.
 function cleanBestItem(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const name = text(raw.name, 48, '').trim();
   if (!name) return null;
-  return {
-    name,
-    rarity: RARITIES.includes(raw.rarity) ? raw.rarity : 'common',
-    slot: SLOTS.includes(raw.slot) ? raw.slot : null,
-    value: Math.round(clamp(raw.value, 0, 999, 0)),
-  };
+  const item = cleanGear(raw);
+  if (!item) return null;
+  item.name = name;
+  return { ...item, score: Math.round(gearScore(item) * 100) / 100 };
 }
 
 /** Make any state safe to load. Never throws. Missing run stats get defaults. */
