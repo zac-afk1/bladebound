@@ -663,6 +663,6 @@ export class Player {
     const p = clamp(a.time / a.dur, 0, 1);
     const e = smooth((p - 0.16) / 0.52);
     r.rig.position.y += 0.03 * Math.sin(p * Math.PI);
-    if (this.cls.attackPose) this.cls.attackPose(r, a, p, e);
+    if (this.cls.attackPose) this.cls.attackPose(r, e, p, a);
   }
 }
