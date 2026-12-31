@@ -1,0 +1,75 @@
+/* Bladebound — FX toggles (sound + screen shake).
+   js/fx.js injects this file with a <link> when it loads. It can also be linked in index.html. */
+
+.bb-fx-toggles {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  z-index: 30;
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+/* Inside the game HUD they sit in a second row under the top-right buttons. */
+#hud .bb-fx-toggles {
+  position: absolute;
+  top: calc(68px + var(--safe-top, 0px));
+  right: calc(18px + var(--safe-right, 0px));
+  z-index: 29;
+}
+
+.bb-toggle-btn {
+  width: 34px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(12, 16, 27, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: #e9eef7;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition: transform 0.12s ease, color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.bb-toggle-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.bb-toggle-btn:hover { border-color: rgba(242, 191, 91, 0.45); background: rgba(24, 31, 47, 0.94); }
+.bb-toggle-btn:active { transform: scale(0.93); }
+.bb-toggle-btn:focus-visible { outline: 2px solid var(--gold-hi, #ffe3a3); outline-offset: 2px; }
+
+/* Sound: show the mute cross only when off. */
+.bb-toggle-btn[data-fx="sound"] .bb-spk-x { display: none; }
+.bb-toggle-btn[data-fx="sound"].is-off { color: #ff8a80; border-color: rgba(255, 107, 102, 0.42); }
+.bb-toggle-btn[data-fx="sound"].is-off .bb-spk-wave { display: none; }
+.bb-toggle-btn[data-fx="sound"].is-off .bb-spk-x { display: inline; }
+
+/* Shake: dim when off. */
+.bb-toggle-btn[data-fx="shake"].is-off {
+  color: #8d95a6;
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(10, 13, 22, 0.62);
+}
+.bb-toggle-btn[data-fx="shake"].is-off svg { opacity: 0.55; }
+
+/* Phone: smaller and tucked under the other top-right buttons. */
+@media (max-width: 700px) {
+  #hud .bb-fx-toggles {
+    top: calc(52px + var(--safe-top, 0px));
+    right: calc(8px + var(--safe-right, 0px));
+    gap: 4px;
+  }
+  .bb-toggle-btn { width: 30px; height: 28px; border-radius: 9px; }
+  .bb-toggle-btn svg { width: 16px; height: 16px; }
+}
