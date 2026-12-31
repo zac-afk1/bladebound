@@ -7,6 +7,10 @@ import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
 import * as world from './world.js';
 import { makeExtraModel, makeHexOrb } from './models-monsters.js';
+import {
+  openRoomModels, requestEnemyModel, disposeEnemyModel, animateEnemyModel,
+  hitEnemyModel, killEnemyModel, setEnemyModelActive, enemyModelInfo,
+} from './enemies-models.js';
 
 export const ENEMY_TYPES = {
   slime: {
@@ -103,11 +107,25 @@ export class Enemy {
     this.hitDuringDash = false;
     this.pendingShot = null;
 
-    this.root = makeExtraModel(this.def.kind) || models.makeEnemyModel(this.def.kind);
-    this.baseScale = this.root.scale.x;
+    // Wrapper root: the game moves and rotates this. The visual child is the
+    // code-built shape at first, then the real rigged model once it loads.
+    this.root = new THREE.Group();
+    this.root.name = 'enemy-' + this.kind;
+    this.baseScale = 1;
     this.root.position.set(spawn.x, this.baseY, spawn.z);
     this.root.rotation.y = this.facing;
     sceneGroup.add(this.root);
+    this.vis = null;
+    this.flashTarget = null;
+    this.modelInst = null;
+    this.disposed = false;
+    this.moved = false;
+    this.animActive = true;
+    this._useFallback();
+    requestEnemyModel(this.def.kind, (inst) => {
+      if (!inst || this.disposed || this.dead) { if (inst) disposeEnemyModel(inst); return; }
+      this._useReal(inst);
+    });
     const ringR = this.def.ringRadius ?? (this.def.range + 0.3);
     this.ring = models.makeWarningRing(ringR, this.def.ringColor ?? (this.def.boss ? 0xff455f : 0xff8a3a));
     this.ring.material = this.ring.material.clone();
@@ -116,8 +134,42 @@ export class Enemy {
     this._syncRing();
   }
 
+  _useFallback() {
+    let fb = null;
+    try { fb = makeExtraModel(this.def.kind) || models.makeEnemyModel(this.def.kind); } catch (e) { fb = null; }
+    if (!fb) return;
+    if (this.vis) this.root.remove(this.vis);
+    this.root.add(fb);
+    this.vis = fb;
+    this.flashTarget = fb;
+  }
+
+  _useReal(inst) {
+    if (this.vis) this.root.remove(this.vis);
+    this.modelInst = inst;
+    this.vis = inst.holder;
+    this.flashTarget = inst.holder;
+    this.root.add(inst.holder);
+    this.root.scale.setScalar(this.baseScale);
+    this.root.rotation.z = 0;
+    setEnemyModelActive(inst, this.animActive);
+    if (this.flashOn) models.setFlash(inst.holder, true, 0xffffff);
+  }
+
+  /** Free the per-enemy copy of the real model and its mixer. */
+  dispose() {
+    this.disposed = true;
+    if (this.modelInst) { disposeEnemyModel(this.modelInst); this.modelInst = null; }
+  }
+
+  /** Phone budget: only the nearest few monsters update their rig and cast shadows. */
+  setAnimActive(on) {
+    this.animActive = on;
+    if (this.modelInst) setEnemyModelActive(this.modelInst, on);
+  }
+
   _setFlash(active) {
-    models.setFlash(this.root, active, 0xffffff);
+    if (this.flashTarget) models.setFlash(this.flashTarget, active, 0xffffff);
     this.flashOn = active;
   }
 
@@ -216,14 +268,20 @@ export class Enemy {
   _moveChase(dt, ctx, dist, nx, nz) {
     const def = this.def;
     const speed = def.speed;
-    if (dist > def.aggro * 0.8) return this._stepMove(nx * speed * dt, nz * speed * dt);
+    if (dist > def.aggro * 0.8) {
+      const far = this._stepMove(nx * speed * dt, nz * speed * dt);
+      if (far) this.moved = true;
+      return far;
+    }
     const standoff = def.lunge ? Math.max(def.range * 0.85, def.lunge.hit + 0.45) : def.range * 0.8;
     const sx = ctx.playerPos.x + Math.sin(this.slot) * standoff - this.pos.x;
     const sz = ctx.playerPos.z + Math.cos(this.slot) * standoff - this.pos.z;
     const tl = Math.hypot(sx, sz);
     if (tl < 0.3) return true;
     const k = (speed * Math.min(1, tl / 1.1 + 0.3) * dt) / tl;
-    return this._stepMove(sx * k, sz * k);
+    const ok = this._stepMove(sx * k, sz * k);
+    if (ok) this.moved = true;
+    return ok;
   }
 
   /** Ranged chase: back away when the hero is close, close in when far, strafe in between. */
@@ -243,7 +301,9 @@ export class Enemy {
       mz = nx * side * 0.6;
     }
     const l = Math.hypot(mx, mz) || 1;
-    return this._stepMove((mx / l) * sp * dt, (mz / l) * sp * dt);
+    const ok = this._stepMove((mx / l) * sp * dt, (mz / l) * sp * dt);
+    if (ok) this.moved = true;
+    return ok;
   }
 
   /** Apply damage. Returns { killed }. Direction is used for knockback. */
@@ -253,6 +313,7 @@ export class Enemy {
     this.hp = Math.max(0, this.hp - dealt);
     this.flash = 0.1;
     if (!this.flashOn) this._setFlash(true);
+    hitEnemyModel(this.modelInst);
     const ks = this.def.knockScale ?? 1;
     this.knockX += dirX * knockback * ks;
     this.knockZ += dirZ * knockback * ks;
@@ -280,6 +341,7 @@ export class Enemy {
     this.dashLeft = 0;
     this.ring.visible = false;
     if (this.flashOn) this._setFlash(false);
+    killEnemyModel(this.modelInst);
   }
 
   update(dt, ctx) {
@@ -291,6 +353,7 @@ export class Enemy {
     }
     if (this.dead) {
       this.deadTime += dt;
+      if (this.modelInst) animateEnemyModel(this.modelInst, dt, { dead: true });
       const t = Math.min(1, this.deadTime / 0.5);
       this.root.scale.setScalar(this.baseScale * (1 - 0.45 * t));
       this.root.position.y = this.baseY - t * 0.55;
@@ -298,6 +361,7 @@ export class Enemy {
       if (t >= 1) { this.root.visible = false; this.removeMe = true; }
       return;
     }
+    this.moved = false;
 
     const def = this.def;
     const playerPos = ctx.playerPos;
@@ -376,6 +440,7 @@ export class Enemy {
       const l = def.lunge;
       const step = l.speed * dt;
       const moved = world.moveInRoom(this.pos, this.dashX * step, this.dashZ * step, this.radius, this.room);
+      if (moved) this.moved = true;
       this.stateTime += dt;
       this.dashLeft -= dt;
       if (ctx.playing && !ctx.playerDead && !this.hitDuringDash) {
@@ -403,8 +468,37 @@ export class Enemy {
     this._animate(dt, dist);
   }
 
+  _animateModel(dt) {
+    const t = this.animTime;
+    const def = this.def;
+    const wt = this._windupTime();
+    const wind = this.state === 'windup' ? clamp(this.stateTime / wt, 0, 1) : 0;
+    // Bat and caster hover; keep their old bob and wind-up lift on the wrapper.
+    if (this.kind === 'bat') {
+      let y = this.baseY + Math.sin(t * 3.1 + this.phase) * 0.12;
+      if (this.state === 'windup') y = this.baseY + 0.2 + 0.25 * smooth(wind);
+      else if (this.state === 'recover' || this.state === 'dash') y = this.baseY - 0.25;
+      this.root.position.y = y;
+    } else if (this.kind === 'caster') {
+      let y = this.baseY + Math.sin(t * 2.1 + this.phase) * 0.09;
+      if (this.state === 'windup') y += 0.26 * smooth(wind);
+      this.root.position.y = y;
+    } else {
+      this.root.position.y = 0;
+    }
+    const chasing = this.state === 'chase';
+    animateEnemyModel(this.modelInst, dt, {
+      state: this.state, dead: this.dead,
+      windupTime: this._windupTime(),
+      speed: def.speed,
+      moving: chasing && this.moved !== false,
+    });
+  }
+
   _animate(dt, dist) {
-    const u = this.root.userData;
+    if (this.modelInst) { this._animateModel(dt); return; }
+    const u = (this.vis && this.vis.userData) || {};
+    if (!u.rig) return;
     const t = this.animTime;
     const def = this.def;
     const wt = this._windupTime();
@@ -646,6 +740,7 @@ export class EnemyManager {
 
   clear() {
     for (const e of this.enemies) {
+      e.dispose();
       this.group.remove(e.root);
       this.group.remove(e.ring);
       e.ring.material.dispose();
@@ -653,18 +748,32 @@ export class EnemyManager {
     this.enemies.length = 0;
     for (const s of this.shots) this.group.remove(s.root);
     this.shots.length = 0;
+    openRoomModels(null); // drop every cached monster file when no room shows monsters
   }
 
   /** Spawn the enemies listed in a room definition. Skips a defeated boss. */
   spawnRoom(roomDef, state) {
-    this.clear();
+    for (const e of this.enemies) {
+      e.dispose();
+      this.group.remove(e.root);
+      this.group.remove(e.ring);
+      e.ring.material.dispose();
+    }
+    this.enemies.length = 0;
+    for (const s of this.shots) this.group.remove(s.root);
+    this.shots.length = 0;
     this.roomDef = roomDef;
+    // Start loading this room's monster models (and the next rooms' after a beat).
+    openRoomModels(roomDef);
     (roomDef.enemies || []).forEach((spawn, index) => {
       if (spawn.type === 'boss' && state && state.flags && state.flags.bossDefeated) return;
       this.enemies.push(new Enemy(spawn, roomDef, index, this.group));
     });
     return this.enemies;
   }
+
+  /** Model loader state for tests and the debug hook. */
+  modelInfo() { return enemyModelInfo(); }
 
   aliveCount() {
     let n = 0;
@@ -753,6 +862,19 @@ export class EnemyManager {
 
   update(dt, ctx) {
     ctx.allies = this.enemies;
+    // Phone budget: only the 6 nearest living monsters animate their rig and cast shadows.
+    const live = this.enemies.filter((e) => !e.dead);
+    let animSet = null;
+    if (live.length > 6 && ctx.playerPos) {
+      const px = ctx.playerPos.x, pz = ctx.playerPos.z;
+      live.sort((a, b) => {
+        const da = (a.pos.x - px) * (a.pos.x - px) + (a.pos.z - pz) * (a.pos.z - pz);
+        const db = (b.pos.x - px) * (b.pos.x - px) + (b.pos.z - pz) * (b.pos.z - pz);
+        return da - db;
+      });
+      animSet = new Set(live.slice(0, 6));
+    }
+    for (const e of live) e.setAnimActive(!animSet || animSet.has(e));
     for (const e of this.enemies) {
       e.update(dt, ctx);
       if (e.pendingShot) {
@@ -784,6 +906,7 @@ export class EnemyManager {
 
     this.enemies = this.enemies.filter((e) => {
       if (!e.removeMe) return true;
+      e.dispose();
       this.group.remove(e.root);
       this.group.remove(e.ring);
       e.ring.material.dispose();
