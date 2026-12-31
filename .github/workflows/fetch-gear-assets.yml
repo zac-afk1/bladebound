@@ -237,6 +237,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add assets/gear js/gear-vendor
-          if git diff --cached --quiet; then echo "already present"; else git commit -m "Add CC0 gear, pickup and treasure models with vendored GLTFLoader"; fi
-          git pull --rebase origin main || true
-          git push
+          if ! git diff --cached --quiet; then git commit -m "Add CC0 gear, pickup and treasure models with vendored GLTFLoader"; fi
+          for i in 1 2 3 4 5 6; do
+            git pull --rebase --autostash origin main || true
+            if git push origin HEAD:main; then echo "pushed on try $i"; exit 0; fi
+            sleep $((i * 4))
+          done
+          echo "push failed after retries"
+          exit 1
