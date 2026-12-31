@@ -787,5 +787,8 @@ const api = {
 export default api;
 
 try {
-  if (typeof window !== 'undefined') window.__bladeboundFX = api;
+  if (typeof window !== 'undefined') {
+    window.__bladeboundFX = api;
+    window.FX = api;
+  }
 } catch (err) { /* not fatal */ }
