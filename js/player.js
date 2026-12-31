@@ -54,7 +54,7 @@ export class Player {
     this._buildModel();
 
     this.pos = new THREE.Vector3(0, 0, 5.2);
-    this.vel = { x: 0, y: 0, z: 0 };
+    this.vel = { x: 0, z: 0 };
     this.knock = { x: 0, z: 0 };
     this.facing = Math.PI;
     this.level = 1;
