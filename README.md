@@ -24,8 +24,10 @@ The dungeon has 8 rooms (ids 0 to 7): 0 Ashen Gate, 1 Hall of Bones, 2 The Ossua
 | `js/main.js` | Boot, loop, game state, input, camera, particles, save flow, hit-feel wiring. |
 | `js/models.js` | Every 3D model, built from Three.js primitives. |
 | `js/models-classes.js` | Models for the four hero classes. Falls back to the code-built heroes. |
-| `js/hero-real.js` | Real skinned hero (Quaternius body + animations), per-class gear attached to the bones, real hand weapon, animation state controller, preload and fallback. |
+| `js/hero-real.js` | Real skinned hero (Quaternius body + animations), per-class gear attached to the bones, animation state controller, preload and fallback. |
 | `js/gear-models.js` | Real gear models from `assets/gear/` for the held weapon, floor drops and cached bag/panel thumbnails. Lazy load, shared cache, ref-counted dispose, code-shape fallback. |
+| `js/gear-runtime.js` | Wires `js/gear-models.js` into the live game: swaps floor drop shapes for real models and puts the real weapon in the real hero's hand. |
+| `js/gear-ui.js` | Adds cached model thumbnails to the bag, hero, compare, detail, desktop panel and run stats icons. |
 | `js/models-monsters.js` | Models for the new monsters and the Bone Warden. New monster models go here. |
 | `js/world.js` | Room and corridor data, props, chests, collisions. 8 rooms, ids 0 to 7. |
 | `js/rooms-models.js` | Room and corridor art from `assets/dungeon/` (lazy load, clone reuse, fallback to the code-built room). |
