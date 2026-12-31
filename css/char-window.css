@@ -1,0 +1,501 @@
+/* Bladebound — one character + inventory window.
+   Layered stone and brass, in the style of Baldur's Gate and Champions of Norrath.
+   Scoped under #char-window except the small stacked-grid and pause-row helpers. */
+
+#char-window.cw-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  overflow: hidden;
+  touch-action: none;
+}
+#char-window.cw-layer.is-hidden { display: none !important; }
+
+#char-window .cw-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(6, 9, 16, 0.48), rgba(2, 4, 9, 0.8) 78%),
+    rgba(3, 5, 10, 0.34);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+#char-window .cw-frame {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(1000px, 100%);
+  height: 700px;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--text, #f4efe4);
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(242, 191, 91, 0.1), transparent 58%),
+    repeating-linear-gradient(112deg, rgba(255, 255, 255, 0.018) 0 2px, transparent 2px 9px),
+    linear-gradient(180deg, #1b1a20 0%, #111219 44%, #08090e 100%);
+  border: 1px solid rgba(200, 150, 62, 0.72);
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 1px #090702,
+    0 0 0 4px rgba(23, 19, 13, 0.92),
+    0 0 0 5px rgba(200, 150, 62, 0.28),
+    0 34px 90px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 227, 163, 0.16),
+    inset 0 0 60px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-ui, "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif);
+  animation: cwFrameIn 0.2s ease-out both;
+}
+#char-window .cw-frame::before,
+#char-window .cw-frame::after {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  width: 34px;
+  height: 34px;
+  border: 2px solid #c8963e;
+  pointer-events: none;
+  filter: drop-shadow(0 0 5px rgba(242, 191, 91, 0.3));
+}
+#char-window .cw-frame::before { left: 6px; top: 6px; border-right: 0; border-bottom: 0; border-bottom: 0; border-top-left-radius: 10px; }
+#char-window .cw-frame::after { right: 6px; bottom: 6px; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
+#char-window .cw-frame *,
+#char-window .cw-frame *::before,
+#char-window .cw-frame *::after { box-sizing: border-box; }
+
+/* ---------------------------------------------------------------- title bar */
+#char-window .cw-bar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 68px;
+  padding: 9px 14px 9px 18px;
+  background:
+    linear-gradient(180deg, rgba(58, 52, 44, 0.6), rgba(24, 22, 25, 0.2) 55%, transparent),
+    linear-gradient(90deg, rgba(200, 150, 62, 0.08), transparent 38%);
+  border-bottom: 1px solid rgba(200, 150, 62, 0.42);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.7);
+}
+#char-window .cw-bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(242, 191, 91, 0.7) 30%, rgba(242, 191, 91, 0.7) 70%, transparent);
+  pointer-events: none;
+}
+#char-window .cw-ident { flex: 1 1 auto; min-width: 0; }
+#char-window .cw-kicker {
+  display: block;
+  font-family: var(--font-display, "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  color: #c8963e;
+}
+#char-window .cw-title {
+  margin: 1px 0 1px;
+  overflow: hidden;
+  font-family: var(--font-display, "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif);
+  font-variant: small-caps;
+  font-size: clamp(21px, 2.4vw, 29px);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: 0.04em;
+  color: #fff3dc;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 #000, 0 0 18px rgba(242, 191, 91, 0.24);
+}
+#char-window .cw-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-display, "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif);
+  font-variant: small-caps;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  line-height: 1.25;
+  color: #d9b978;
+  white-space: nowrap;
+}
+#char-window .cw-class-name { color: var(--gold, #f2bf5b); }
+#char-window .cw-dot { color: #766849; }
+#char-window .cw-level { color: #c9b48a; }
+
+#char-window .cw-gold {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px 0 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(200, 150, 62, 0.52);
+  background: linear-gradient(180deg, rgba(42, 35, 25, 0.92), rgba(15, 14, 15, 0.96));
+  box-shadow: inset 0 1px 0 rgba(255, 227, 163, 0.16), inset 0 -2px 0 rgba(0, 0, 0, 0.45), 0 5px 14px rgba(0, 0, 0, 0.4);
+  color: #ffe3a3;
+  font-family: var(--font-display, "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif);
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+#char-window .cw-gold .icon { width: 19px; height: 19px; color: var(--gold, #f2bf5b); stroke-width: 1.9; }
+#char-window .cw-gold small {
+  font-family: var(--font-ui, "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #b9a274;
+}
+
+#char-window .cw-actions { flex: none; display: flex; align-items: center; gap: 7px; }
+#char-window .cw-actions .icon-btn {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 11px;
+  border-color: rgba(200, 150, 62, 0.42);
+  background: linear-gradient(180deg, rgba(44, 37, 28, 0.96), rgba(14, 13, 15, 0.97));
+  color: #ffe3a3;
+  box-shadow: inset 0 1px 0 rgba(255, 227, 163, 0.16), inset 0 -2px 0 rgba(0, 0, 0, 0.5), 0 5px 14px rgba(0, 0, 0, 0.4);
+}
+#char-window .cw-actions .icon-btn:hover { background: linear-gradient(180deg, rgba(64, 50, 31, 0.98), rgba(22, 18, 16, 0.98)); border-color: rgba(255, 227, 163, 0.7); }
+#char-window .cw-actions .icon-btn:focus-visible { outline: 2px solid var(--gold-hi, #ffe3a3); outline-offset: 2px; }
+#char-window .cw-actions .bag-count {
+  top: -4px;
+  right: -4px;
+  border-color: #120f0c;
+  background: #f2bf5b;
+  color: #241606;
+}
+#char-window .cw-close { width: 40px; height: 40px; }
+
+/* ---------------------------------------------------------------- carved tabs */
+#char-window .cw-tabs {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 7px 16px 0;
+  background: linear-gradient(180deg, rgba(6, 7, 11, 0.65), rgba(18, 18, 23, 0.35));
+  border-bottom: 1px solid rgba(200, 150, 62, 0.34);
+}
+#char-window .cw-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 132px;
+  min-height: 40px;
+  padding: 8px 20px 9px;
+  border-radius: 11px 11px 0 0;
+  border: 1px solid rgba(200, 150, 62, 0.34);
+  border-bottom: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055), transparent 38%),
+    linear-gradient(180deg, #28251f 0%, #17161a 58%, #0e0e12 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 227, 163, 0.1), inset 0 -8px 14px rgba(0, 0, 0, 0.36);
+  color: #a9a08e;
+  font-family: var(--font-display, "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif);
+  font-variant: small-caps;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease, transform 0.08s ease;
+}
+#char-window .cw-tab::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 4px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 227, 163, 0.28), transparent);
+  pointer-events: none;
+}
+#char-window .cw-tab:hover { color: #ecd9b3; border-color: rgba(200, 150, 62, 0.6); }
+#char-window .cw-tab:active { transform: translateY(1px); }
+#char-window .cw-tab:focus-visible { outline: 2px solid var(--gold-hi, #ffe3a3); outline-offset: -2px; }
+#char-window .cw-tab.is-active {
+  color: #241606;
+  border-color: #e0b25d;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.42), transparent 36%),
+    linear-gradient(180deg, #f4d18a 0%, #d9a045 55%, #a56d26 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -3px 0 rgba(78, 44, 8, 0.5), 0 0 16px rgba(242, 191, 91, 0.22);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+#char-window .cw-tab.is-active::before { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent); }
+#char-window .cw-tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.32);
+  background: rgba(0, 0, 0, 0.34);
+  color: #f1d7a3;
+  font-family: var(--font-ui, "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-shadow: none;
+}
+#char-window .cw-tab.is-active .cw-tab-count { background: rgba(35, 20, 5, 0.8); color: #ffe3a3; border-color: rgba(255, 227, 163, 0.22); }
+
+/* ---------------------------------------------------------------- body and panels */
+#char-window .cw-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #090a0e;
+}
+#char-window .cw-panel {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+#char-window .cw-panel[hidden] { display: none !important; }
+
+/* Character tab: the sheet scrolls inside .cs; give the mount a real height. */
+#char-window .cw-sheet-mount {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#char-window .cw-sheet-mount > .cs { flex: 1 1 auto; min-height: 0; }
+
+/* Painted portrait inside the sheet's own frame. */
+#char-window .cs-portrait > .cw-portrait-host {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+}
+#char-window .cs-portrait > .cw-portrait-host > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Inventory tab: worn strip above the grid + card. */
+#char-window .cw-panel-inv {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  overflow: hidden;
+}
+#char-window .cw-worn {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+#char-window .cw-worn-slot {
+  --rarity: #9aa5b8;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 6px 9px 6px 11px;
+  overflow: hidden;
+  border-radius: 9px;
+  border: 1px solid rgba(200, 150, 62, 0.34);
+  border-left: 3px solid var(--rarity);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055), transparent 48%),
+    linear-gradient(180deg, #23222a 0%, #111219 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 227, 163, 0.08), inset 0 -2px 0 rgba(0, 0, 0, 0.4);
+}
+#char-window .cw-worn-slot.is-empty { border-left-style: dashed; border-left-color: #595346; }
+#char-window .cw-worn-label {
+  font-family: var(--font-display, "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  color: #bca16a;
+  white-space: nowrap;
+}
+#char-window .cw-worn-name {
+  display: block;
+  overflow: hidden;
+  font-family: var(--font-display, "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--rarity);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
+}
+#char-window .cw-worn-slot.is-empty .cw-worn-name { color: #7f786b; font-weight: 600; }
+
+#char-window .cw-inv-mount {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+}
+
+/* The grid's layout test picks side-by-side at 330 px, which squeezes a 390 px phone.
+   Force the stacked layout below 720 px: grid on top, item card underneath. */
+@media (max-width: 720px) {
+  #char-window .cw-inv-mount .invg-root[data-layout="side"] .invg-shell {
+    flex-direction: column;
+    align-items: stretch;
+    gap: clamp(6px, 2.2cqw, 12px);
+    width: 100%;
+    max-width: none;
+    margin: 0;
+  }
+  #char-window .cw-inv-mount .invg-root[data-layout="side"] .invg-gridwrap {
+    flex: 0 0 auto;
+    align-self: stretch;
+    align-items: flex-start;
+    width: 100%;
+    max-width: none;
+  }
+  #char-window .cw-inv-mount .invg-root[data-layout="side"] .invg-grid { max-width: 340px; }
+  #char-window .cw-inv-mount .invg-root[data-layout="side"] .invg-card {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+}
+
+/* Short screens: let the Inventory panel scroll inside the window and give the grid
+   a real height to lay out in. The Character sheet already scrolls inside .cs. */
+@media (max-height: 640px) {
+  #char-window .cw-panel-inv {
+    display: block;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+  #char-window .cw-inv-mount {
+    height: 500px;
+    min-height: 500px;
+    margin-top: 8px;
+  }
+}
+
+/* ---------------------------------------------------------------- phone: full screen */
+@media (max-width: 720px) {
+  #char-window.cw-layer { padding: 0; }
+  #char-window .cw-frame {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    padding:
+      env(safe-area-inset-top, 0px)
+      env(safe-area-inset-right, 0px)
+      env(safe-area-inset-bottom, 0px)
+      env(safe-area-inset-left, 0px);
+    box-shadow: none;
+    animation: none;
+  }
+  #char-window .cw-frame::before,
+  #char-window .cw-frame::after { display: none; }
+  #char-window .cw-bar {
+    min-height: 58px;
+    gap: 8px;
+    padding: 7px 10px 7px 13px;
+  }
+  #char-window .cw-kicker { font-size: 8px; letter-spacing: 0.2em; }
+  #char-window .cw-title { font-size: 21px; }
+  #char-window .cw-sub { font-size: 11px; gap: 4px; letter-spacing: 0.06em; }
+  #char-window .cw-gold { height: 38px; padding: 0 9px 0 7px; font-size: 17px; gap: 4px; }
+  #char-window .cw-gold .icon { width: 17px; height: 17px; }
+  #char-window .cw-gold small { display: none; }
+  #char-window .cw-actions { gap: 5px; }
+  #char-window .cw-actions .icon-btn { width: 38px; height: 38px; border-radius: 10px; }
+  #char-window .cw-tabs { padding: 5px 8px 0; gap: 4px; }
+  #char-window .cw-tab { flex: 1 1 0; min-width: 0; min-height: 38px; padding: 8px 8px 9px; font-size: 15px; letter-spacing: 0.09em; }
+  #char-window .cw-panel-inv { padding: 8px; gap: 6px; }
+  #char-window .cw-worn { gap: 4px; }
+  #char-window .cw-worn-slot { min-height: 42px; padding: 5px 5px 5px 7px; border-radius: 8px; }
+  #char-window .cw-worn-label { font-size: 7.5px; letter-spacing: 0.11em; }
+  #char-window .cw-worn-name { font-size: 11px; }
+}
+
+@media (max-width: 360px) {
+  #char-window .cw-tab { font-size: 14px; padding-left: 5px; padding-right: 5px; }
+  #char-window .cw-tab-count { min-width: 31px; padding: 0 4px; font-size: 9px; }
+  #char-window .cw-title { font-size: 19px; }
+}
+
+@media (max-height: 560px) and (orientation: landscape) {
+  #char-window .cw-bar { min-height: 50px; padding-top: 4px; padding-bottom: 4px; }
+  #char-window .cw-kicker { display: none; }
+  #char-window .cw-title { font-size: 20px; }
+  #char-window .cw-tabs { padding-top: 3px; }
+  #char-window .cw-tab { min-height: 34px; padding-top: 6px; padding-bottom: 7px; }
+  #char-window .cw-panel-inv { padding-top: 6px; padding-bottom: 6px; }
+  #char-window .cw-worn-slot { min-height: 38px; padding-top: 4px; padding-bottom: 4px; }
+}
+
+/* The pause menu gains one more button; let its row wrap on short landscape screens. */
+@media (max-height: 560px) and (orientation: landscape) {
+  #pause-screen .overlay-actions { flex-wrap: wrap; }
+}
+
+@keyframes cwFrameIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #char-window .cw-frame { animation: none; }
+  #char-window .cw-tab { transition: none; }
+}
