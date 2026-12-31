@@ -1,0 +1,1008 @@
+// Bladebound: boot, game state, input, camera, effects and the main loop.
+
+import * as THREE from './vendor/three.module.js';
+import * as models from './models.js';
+import * as world from './world.js';
+import * as save from './save.js';
+import { Player, HERO_RADIUS, xpNeeded } from './player.js';
+import { EnemyManager } from './enemies.js';
+import { LootManager, generateGear, gearStatLabel, rarityMeta } from './loot.js';
+import { UI } from './ui.js';
+
+const SPACE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const FLOOR_COLORS = { crate: 0x9a6a3d, barrel: 0x7d5636, spark: 0xfff0c8, gold: 0xffd35a, dust: 0xcbb99b };
+
+function enemyCenter(e) {
+  if (e.kind === 'slime') return 0.72;
+  if (e.kind === 'bat') return 1.58;
+  if (e.def.boss) return 2.0;
+  return 1.35;
+}
+
+// ---------------------------------------------------------------- particles + slash trail
+class Fx {
+  constructor(scene, max = 150) {
+    this.max = max;
+    this.parts = new Array(max).fill(null);
+    this.next = 0;
+    const geo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.mesh = new THREE.InstancedMesh(geo, mat, max);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
+    scene.add(this.mesh);
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._e = new THREE.Euler();
+    this._p = new THREE.Vector3();
+    this._s = new THREE.Vector3();
+    this._c = new THREE.Color();
+    this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < max; i++) {
+      this.mesh.setMatrixAt(i, this._zero);
+      this.mesh.setColorAt(i, this._c.setHex(0xffffff));
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  burst(pos, color, count = 8, opts = {}) {
+    const speed = opts.speed ?? 3.2;
+    const up = opts.up ?? 2.6;
+    const gravity = opts.gravity ?? 10;
+    const life = opts.life ?? 0.5;
+    const size = opts.size ?? 1;
+    const spread = opts.spread ?? 0.3;
+    const baseY = opts.y ?? 0.8;
+    for (let n = 0; n < count; n++) {
+      const idx = this.next;
+      this.next = (this.next + 1) % this.max;
+      const angle = Math.random() * Math.PI * 2;
+      const horizontal = speed * (0.35 + Math.random() * 0.65);
+      const lifeNow = life * (0.7 + Math.random() * 0.5);
+      this.parts[idx] = {
+        x: pos.x + (Math.random() - 0.5) * spread,
+        y: baseY + (Math.random() - 0.5) * spread * 1.3,
+        z: pos.z + (Math.random() - 0.5) * spread,
+        vx: Math.cos(angle) * horizontal,
+        vy: up * (0.45 + Math.random() * 0.65),
+        vz: Math.sin(angle) * horizontal,
+        gravity, life: lifeNow, maxLife: lifeNow,
+        size: size * (0.65 + Math.random() * 0.7),
+        rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
+        sx: (Math.random() - 0.5) * 12, sy: (Math.random() - 0.5) * 12, sz: (Math.random() - 0.5) * 12,
+      };
+      this.mesh.setColorAt(idx, this._c.setHex(color));
+    }
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  update(dt) {
+    let any = false;
+    for (let i = 0; i < this.max; i++) {
+      const p = this.parts[i];
+      if (!p) continue;
+      any = true;
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.parts[i] = null;
+        this.mesh.setMatrixAt(i, this._zero);
+        continue;
+      }
+      p.vy -= p.gravity * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      if (p.gravity > 0 && p.y < 0.05) { p.y = 0.05; p.vy *= -0.35; p.vx *= 0.55; p.vz *= 0.55; }
+      p.rx += p.sx * dt; p.ry += p.sy * dt; p.rz += p.sz * dt;
+      const s = p.size * Math.min(1, p.life / (p.maxLife * 0.45));
+      this._e.set(p.rx, p.ry, p.rz);
+      this._q.setFromEuler(this._e);
+      this._p.set(p.x, p.y, p.z);
+      this._s.setScalar(s);
+      this._m.compose(this._p, this._q, this._s);
+      this.mesh.setMatrixAt(i, this._m);
+    }
+    if (any) this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  clear() {
+    this.parts.fill(null);
+    for (let i = 0; i < this.max; i++) this.mesh.setMatrixAt(i, this._zero);
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+// ---------------------------------------------------------------- boot
+function boot() {
+  const canvas = document.getElementById('game-canvas');
+  const ui = new UI();
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.BasicShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x080b14);
+  scene.fog = new THREE.Fog(0x080b14, 31, 64);
+  const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 150);
+
+  const hemi = new THREE.HemisphereLight(0xa6c4ff, 0x2c1b26, 1.45);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffe0b8, 2.5);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -15;
+  sun.shadow.camera.right = 15;
+  sun.shadow.camera.top = 15;
+  sun.shadow.camera.bottom = -15;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 52;
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.04;
+  scene.add(sun);
+  scene.add(sun.target);
+  const rim = new THREE.DirectionalLight(0x7b9cff, 0.6);
+  rim.position.set(9, 9, -12);
+  scene.add(rim);
+
+  world.initWorld(scene);
+  const player = new Player(scene);
+  const enemies = new EnemyManager(scene);
+  const loot = new LootManager(scene);
+  const fx = new Fx(scene);
+
+  // Slash trail (one mesh, re-shaped for each combo).
+  const slashGroup = new THREE.Group();
+  const slashMat = new THREE.MeshBasicMaterial({
+    color: 0xcfe6ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const slashMesh = new THREE.Mesh(new THREE.BufferGeometry(), slashMat);
+  slashMesh.rotation.x = Math.PI / 2;
+  slashGroup.add(slashMesh);
+  slashGroup.visible = false;
+  scene.add(slashGroup);
+  const slashCache = new Map();
+  const slash = { t: 0, dur: 0.2, heavy: false, group: slashGroup, mesh: slashMesh };
+
+  let mode = 'title';
+  let state = save.newState();
+  let hasRunStarted = false;
+  let saveDirty = false;
+  let saveTimer = 0;
+  let victoryTimer = -1;
+  let viewW = window.innerWidth;
+  let viewH = window.innerHeight;
+  let shake = 0;
+  let firstFrame = true;
+  let last = performance.now();
+
+  ctxFindAim.lastTarget = null;
+
+  // ------------------------------------------------------------ camera
+  const CAM_DIR = new THREE.Vector3(0, 1.0, 0.76).normalize();
+  const camPos = new THREE.Vector3();
+  const camLook = new THREE.Vector3();
+  const _target = new THREE.Vector3();
+  const _desired = new THREE.Vector3();
+  const _v = new THREE.Vector3();
+
+  function updateCamera(dt, snap = false) {
+    const aspect = camera.aspect;
+    const portrait = aspect < 0.86;
+    let dist, shift = 0, lookY = 0.85;
+    if (mode === 'title') {
+      dist = portrait ? 20.5 : 17.5;
+      shift = aspect > 1.15 ? (aspect > 1.45 ? 4.0 : 3.2) : 0;
+      lookY = portrait ? 1.85 : 1.35;
+    } else {
+      dist = portrait ? 28 : (aspect < 1.3 ? 22.5 : 19.5);
+    }
+    _target.set(player.pos.x - shift, lookY, player.pos.z);
+    if (mode === 'title') {
+      if (portrait) _target.z -= 0.55;
+      else _target.z += -2.2 + Math.sin(performance.now() * 0.00024) * 0.2;
+    }
+    _desired.copy(_target).addScaledVector(CAM_DIR, dist);
+    if (snap) {
+      camPos.copy(_desired);
+      camLook.copy(_target);
+    } else {
+      const k = 1 - Math.exp(-6.5 * dt);
+      camPos.lerp(_desired, k);
+      camLook.lerp(_target, k);
+    }
+    camera.position.copy(camPos);
+    if (shake > 0.001) {
+      camera.position.x += (Math.random() - 0.5) * shake * 0.6;
+      camera.position.y += (Math.random() - 0.5) * shake * 0.42;
+      camera.position.z += (Math.random() - 0.5) * shake * 0.3;
+    }
+    camera.lookAt(camLook);
+    sun.position.set(player.pos.x - 8, 17, player.pos.z + 10);
+    sun.target.position.set(player.pos.x, 0.5, player.pos.z);
+    sun.target.updateMatrixWorld();
+  }
+
+  function addShake(amount) {
+    shake = Math.max(shake, amount);
+  }
+
+  function projectToScreen(wx, wy, wz) {
+    _v.set(wx, wy, wz).project(camera);
+    return { x: (_v.x * 0.5 + 0.5) * viewW, y: (-_v.y * 0.5 + 0.5) * viewH, visible: _v.z < 1 };
+  }
+
+  function floatAt(wx, wy, wz, text, type = 'dmg') {
+    const p = projectToScreen(wx, wy, wz);
+    if (p.visible) ui.floatText(p.x, p.y, text, type);
+  }
+
+  // ------------------------------------------------------------ sound-free feedback + combat
+  function spawnSlash(swing) {
+    const half = Math.acos(swing.arcCos);
+    const key = `${swing.range.toFixed(2)}:${half.toFixed(2)}`;
+    let geo = slashCache.get(key);
+    if (!geo) {
+      geo = new THREE.RingGeometry(swing.range * 0.3, swing.range, 24, 1, Math.PI / 2 - half, half * 2);
+      slashCache.set(key, geo);
+    }
+    slashMesh.geometry = geo;
+    slashGroup.position.set(player.pos.x, 0.95, player.pos.z);
+    slashGroup.rotation.y = swing.facing;
+    slashGroup.scale.setScalar(0.86);
+    slashGroup.visible = true;
+    slash.t = 0;
+    slash.dur = swing.heavy ? 0.3 : 0.2;
+    slash.heavy = swing.heavy;
+    slashMat.color.setHex(swing.heavy ? 0xffd27a : 0xcfe6ff);
+    slashMat.opacity = swing.heavy ? 0.68 : 0.52;
+  }
+
+  function updateSlash(dt) {
+    if (!slashGroup.visible) return;
+    slash.t += dt;
+    const p = slash.t / slash.dur;
+    if (p >= 1) { slashGroup.visible = false; slashMat.opacity = 0; return; }
+    slashMat.opacity = (1 - p) * (slash.heavy ? 0.68 : 0.52);
+    slashGroup.scale.setScalar(0.86 + 0.17 * p);
+  }
+
+  function handleSwing(swing) {
+    spawnSlash(swing);
+    const hits = enemies.hitArc(swing.origin, swing.dirX, swing.dirZ, swing.range, swing.arcCos, swing.damage, swing.knockback, swing.heavy, enemyCtx);
+    const events = world.damageProps(swing.origin, swing.dirX, swing.dirZ, swing.range, swing.arcCos, swing.heavy);
+    for (const ev of events) {
+      if (ev.kind === 'hit') {
+        fx.burst({ x: ev.x, z: ev.z }, FLOOR_COLORS.crate, 4, { y: 0.7, speed: 2.2, up: 2.2, life: 0.35, gravity: 10, size: 0.75, spread: 0.4 });
+        addShake(0.09);
+      } else {
+        fx.burst({ x: ev.x, z: ev.z }, ev.propType === 'barrel' ? FLOOR_COLORS.barrel : FLOOR_COLORS.crate, 16, { y: 0.55, speed: 3.6, up: 3.8, life: 0.65, gravity: 13, size: 1.0, spread: 0.6 });
+        addShake(0.16);
+        const gold = ev.propType === 'crate' ? 2 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 3);
+        loot.spawnGold({ x: ev.x, z: ev.z }, gold, { spread: 1.6 });
+        if (Math.random() < (ev.propType === 'crate' ? 0.1 : 0.06)) {
+          loot.spawnGear({ x: ev.x, z: ev.z }, null, { level: state.level, delay: 0.6 });
+        }
+      }
+    }
+    if (hits > 0) addShake(swing.heavy ? 0.4 : 0.16);
+  }
+
+  function handleEnemyHit(enemy, damage, heavy, killed) {
+    floatAt(enemy.pos.x, enemyCenter(enemy) + 0.75, enemy.pos.z, String(Math.round(damage)), heavy ? 'heavy' : 'dmg');
+    fx.burst({ x: enemy.pos.x, z: enemy.pos.z }, heavy ? FLOOR_COLORS.gold : FLOOR_COLORS.spark, heavy ? 10 : 5, {
+      y: enemyCenter(enemy), speed: 3.4, up: 2.7, life: 0.34, gravity: 9, size: 0.72, spread: 0.35,
+    });
+    addShake(heavy ? 0.24 : 0.07);
+    if (enemy.def.boss) ui.updateBoss(enemies.getBoss());
+  }
+
+  function handleEnemyKilled(enemy) {
+    const def = enemy.def;
+    const pos = { x: enemy.pos.x, z: enemy.pos.z };
+    const cy = enemyCenter(enemy);
+    const boss = !!def.boss;
+
+    fx.burst(pos, def.burst, boss ? 46 : 20, {
+      y: cy, speed: boss ? 5.2 : 3.9, up: boss ? 5.6 : 3.9,
+      life: boss ? 0.95 : 0.72, gravity: boss ? 8 : 12, size: boss ? 1.3 : 0.95, spread: 0.7,
+    });
+    if (boss) fx.burst(pos, FLOOR_COLORS.gold, 20, { y: cy, speed: 4.4, up: 5, life: 0.85, gravity: 8, size: 1.0, spread: 0.6 });
+    addShake(boss ? 0.9 : 0.2);
+
+    const gold = def.gold[0] + Math.floor(Math.random() * (def.gold[1] - def.gold[0] + 1));
+    loot.spawnGold(pos, gold, { spread: boss ? 2.8 : 1.8 });
+    if (boss || Math.random() < def.gearChance) {
+      const forced = boss ? (Math.random() < 0.4 ? 'epic' : 'rare') : null;
+      loot.spawnGear(pos, null, { rarity: forced, level: state.level + (boss ? 1 : 0), delay: boss ? 0.55 : 0.35 });
+      if (boss) loot.spawnGear({ x: enemy.pos.x + 0.5, z: enemy.pos.z + 0.3 }, null, { level: state.level + 1, delay: 0.65 });
+    }
+
+    const gained = player.gainXp(state, def.xp);
+    if (gained > 0) {
+      fx.burst({ x: player.pos.x, z: player.pos.z }, FLOOR_COLORS.gold, 34, { y: 0.5, speed: 3.4, up: 5.6, life: 0.9, gravity: 6, size: 0.9, spread: 0.4 });
+      ui.showLevelUp(state.level);
+      floatAt(player.pos.x, 2.55, player.pos.z, 'LEVEL UP', 'heal');
+      addShake(0.2);
+    }
+
+    if (boss) {
+      state.flags.bossDefeated = true;
+      victoryTimer = 1.8;
+      player.invuln = Math.max(player.invuln, 2.4);
+      // The king's remaining servants crumble with him.
+      for (const other of enemies.enemies) {
+        if (other === enemy || other.dead) continue;
+        other._die();
+        fx.burst({ x: other.pos.x, z: other.pos.z }, other.def.burst, 14, { y: enemyCenter(other), speed: 3.2, up: 3.2, life: 0.6, gravity: 10, size: 0.9, spread: 0.5 });
+      }
+      ui.toast('The Hollow King is slain!', { color: '#cb7bff' });
+    }
+    ui.updateBoss(enemies.getBoss());
+    ui.updateHud(state, player);
+    markDirty();
+  }
+
+  function handlePlayerHit(damage, enemy, fromX, fromZ) {
+    if (mode !== 'playing') return;
+    const took = player.takeDamage(damage, fromX, fromZ);
+    if (!took) return;
+    ui.hitFlash();
+    addShake(0.36);
+    ui.updateHud(state, player);
+    floatAt(player.pos.x, 2.35, player.pos.z, `-${Math.max(1, Math.round(damage))}`, 'player');
+    fx.burst({ x: player.pos.x, z: player.pos.z }, 0xff5a5a, 8, { y: 1.2, speed: 2.5, up: 2.3, life: 0.4, gravity: 8, size: 0.8, spread: 0.3 });
+    if (player.dead) onPlayerDeath();
+  }
+
+  const enemyCtx = {
+    playerPos: player.pos, playing: false, playerDead: false,
+    onHitPlayer: handlePlayerHit,
+    onEnemyHit: handleEnemyHit,
+    onEnemyKilled: handleEnemyKilled,
+  };
+
+  function ctxFindAim(pos, currentFacing, nextCombo) {
+    const enemy = enemies.findNearest(pos, nextCombo === 2 ? 4.0 : 3.7);
+    ctxFindAim.lastTarget = enemy || null;
+    if (enemy) return Math.atan2(enemy.pos.x - pos.x, enemy.pos.z - pos.z);
+    const prop = world.findNearestBreakable(pos, 2.55);
+    if (prop) return Math.atan2(prop.x - pos.x, prop.z - pos.z);
+    return null;
+  }
+
+  const playerCtx = {
+    findAim: ctxFindAim,
+    onDodge: (dir, pos) => {
+      fx.burst({ x: pos.x, z: pos.z }, FLOOR_COLORS.dust, 7, { y: 0.25, speed: 1.3, up: 1.5, life: 0.4, gravity: -0.6, size: 0.65, spread: 0.5 });
+      addShake(0.07);
+    },
+    onSwing: handleSwing,
+  };
+
+  // ------------------------------------------------------------ loot rules
+  loot.onGold = (value, drop) => {
+    state.gold += value;
+    fx.burst({ x: drop.root.position.x, z: drop.root.position.z }, FLOOR_COLORS.gold, 4, { y: 0.45, speed: 1.1, up: 1.6, life: 0.34, gravity: 4, size: 0.45, spread: 0.25 });
+    markDirty();
+  };
+
+  loot.onGear = (gear, drop) => acceptGear(gear, drop);
+
+  function gearIcon(slot) { return slot === 'weapon' ? 'sword' : 'shield'; }
+
+  /** A better item equips at once; anything else goes in the bag (max 8). */
+  function acceptGear(gear, drop) {
+    const meta = rarityMeta(gear.rarity);
+    const current = state.equipped[gear.slot];
+    if (!current || gear.value > current.value) {
+      state.equipped[gear.slot] = gear;
+      player.recalcStats(true);
+      if (current) {
+        if (state.bag.length < save.MAX_BAG) {
+          state.bag.push(current);
+        } else {
+          // Bag is full: leave the old piece on the floor rather than delete it.
+          loot.spawnGear({ x: drop.root.position.x, z: drop.root.position.z }, current, { delay: 1.8, spread: 0.4 });
+        }
+      }
+      fx.burst({ x: drop.root.position.x, z: drop.root.position.z }, meta.glow, 12, { y: 0.7, speed: 2.2, up: 2.8, life: 0.55, gravity: 6, size: 0.75, spread: 0.35 });
+      ui.toast(`Equipped ${gear.name} · ${gearStatLabel(gear)}`, { color: meta.color, icon: gearIcon(gear.slot) });
+      ui.updateHud(state, player);
+      markDirty();
+      return true;
+    }
+    if (state.bag.length < save.MAX_BAG) {
+      state.bag.push(gear);
+      fx.burst({ x: drop.root.position.x, z: drop.root.position.z }, meta.glow, 8, { y: 0.7, speed: 1.8, up: 2.4, life: 0.5, gravity: 6, size: 0.65, spread: 0.3 });
+      ui.toast(`Satchel: ${gear.name} · ${gearStatLabel(gear)}`, { color: meta.color, icon: 'bag' });
+      ui.updateHud(state, player);
+      markDirty();
+      return true;
+    }
+    if (!drop.warnedAt || drop.age - drop.warnedAt > 5) {
+      drop.warnedAt = drop.age;
+      ui.toast('Satchel full. Equip or swap an item first.', { color: '#f2bf5b', icon: 'bag' });
+    }
+    return false;
+  }
+
+  ui.onEquipFromBag = (index) => {
+    if (mode !== 'bag') return;
+    const gear = state.bag[index];
+    if (!gear) return;
+    const old = state.equipped[gear.slot];
+    state.equipped[gear.slot] = gear;
+    if (old) state.bag[index] = old;
+    else state.bag.splice(index, 1);
+    player.recalcStats(true);
+    const meta = rarityMeta(gear.rarity);
+    ui.renderBag(player, state);
+    ui.updateHud(state, player);
+    ui.toast(`Equipped ${gear.name} · ${gearStatLabel(gear)}`, { color: meta.color, icon: gearIcon(gear.slot) });
+    if (state.hp <= 0) state.hp = 1;
+    saveNow();
+  };
+
+  ui.onBagClose = () => closeBag();
+
+  // ------------------------------------------------------------ run flow
+  function markDirty() { saveDirty = true; }
+
+  /** Persist state. Safe to call in any mode. */
+  function saveNow() {
+    if (!hasRunStarted) return;
+    if (mode !== 'dead') {
+      state.position.x = player.pos.x;
+      state.position.z = player.pos.z;
+    }
+    save.writeSave(state);
+    saveDirty = false;
+    saveTimer = 4;
+  }
+
+  function resetInput() {
+    keys.clear();
+    joy.active = false;
+    joy.id = null;
+    joy.x = 0; joy.y = 0;
+    input.moveX = 0; input.moveY = 0;
+    input.attack = false; input.dodge = false;
+    ui.setJoystick(0, 0);
+    ui.pressButton(ui.buttons.attack, false);
+    ui.pressButton(ui.buttons.dodge, false);
+  }
+
+  function enterRoom(roomId, opts = {}) {
+    state.room = roomId;
+    const def = world.loadRoom(roomId);
+    loot.clear();
+    fx.clear();
+    slashGroup.visible = false;
+    enemies.spawnRoom(def, state);
+    ui.setRoom(def);
+    if (!opts.silentBanner) ui.showBanner(`Room ${def.numeral}`, def.name);
+    saveNow();
+  }
+
+  function beginRun(isNew) {
+    if (isNew) {
+      save.clearSave();
+      state = save.newState();
+    }
+    hasRunStarted = true;
+    world.syncOpenedChests(state.flags.openedChests || []);
+    const def = world.ROOMS[state.room] || world.ROOMS[0];
+    if (!world.isWalkable(state.position.x, state.position.z, HERO_RADIUS)) {
+      state.position = { x: def.spawn.x, z: def.spawn.z };
+    }
+    victoryTimer = -1;
+    saveDirty = false;
+    ui.hideAllModals();
+    ui.hideTitle();
+    ui.showHud(true);
+    ui.showDeath(false);
+    ui.showVictory(false);
+    ui.showPause(false);
+    mode = 'playing';
+    resetInput();
+    player.resetForRun(state, state.position.x, state.position.z, Math.PI);
+    fx.clear();
+    enterRoom(state.room, { silentBanner: true });
+    ui.showBanner(`Room ${def.numeral}`, def.name);
+    ui.updateHud(state, player);
+    ui.updateBoss(enemies.getBoss());
+    ui.setDodgeReady(true);
+    updateCamera(0.016, true);
+    saveNow();
+  }
+
+  function showTitle() {
+    mode = 'title';
+    hasRunStarted = false;
+    state = save.newState();
+    world.syncOpenedChests([]);
+    enemies.clear();
+    loot.clear();
+    fx.clear();
+    slashGroup.visible = false;
+    resetInput();
+    const def = world.loadRoom(0);
+    // For the title diorama the knight stands mid-room so torches and banners frame him.
+    player.resetForRun(state, def.spawn.x, 1.4, Math.PI);
+    ui.setRoom(def);
+    ui.updateBoss(null);
+    ui.showHud(false);
+    ui.showTitle(save.readSave());
+    updateCamera(0.016, true);
+  }
+
+  function openPause() {
+    if (mode !== 'playing') return;
+    mode = 'paused';
+    resetInput();
+    saveNow();
+    ui.showPause(true, `Level ${state.level} · ${state.gold} gold · Room ${world.ROOMS[state.room].numeral}`);
+  }
+
+  function closePause() {
+    if (mode !== 'paused' || ui.isConfirmOpen()) return;
+    ui.showPause(false);
+    mode = 'playing';
+    resetInput();
+  }
+
+  function openBag() {
+    if (mode !== 'playing') return;
+    mode = 'bag';
+    resetInput();
+    ui.openBag(player, state);
+  }
+
+  function closeBag() {
+    if (mode !== 'bag') return;
+    ui.closeBag();
+    mode = 'playing';
+    resetInput();
+    saveNow();
+  }
+
+  function onPlayerDeath() {
+    if (mode === 'dead') return;
+    mode = 'dead';
+    victoryTimer = -1;
+    resetInput();
+    // Wake at the gate next time; the current room is abandoned.
+    const gate = world.ROOMS[0].spawn;
+    state.room = 0;
+    state.position = { x: gate.x, z: gate.z };
+    fx.burst({ x: player.pos.x, z: player.pos.z }, 0xff5a5a, 26, { y: 1.0, speed: 4, up: 4.5, life: 0.85, gravity: 8, size: 1.0, spread: 0.5 });
+    addShake(0.6);
+    saveNow();
+    ui.updateHud(state, player);
+    ui.updateBoss(enemies.getBoss());
+    ui.showDeath(true, `Level ${state.level} · ${state.gold} gold · ${state.bag.length} in your satchel`);
+  }
+
+  function respawnAtGate() {
+    if (mode !== 'dead') return;
+    const def = world.ROOMS[0];
+    state.room = 0;
+    state.position = { x: def.spawn.x, z: def.spawn.z };
+    victoryTimer = -1;
+    player.revive(def.spawn.x, def.spawn.z, Math.PI);
+    fx.clear();
+    slashGroup.visible = false;
+    ui.showDeath(false);
+    mode = 'playing';
+    resetInput();
+    enterRoom(0, { silentBanner: true });
+    ui.showBanner(`Room ${def.numeral}`, def.name);
+    updateCamera(0.016, true);
+    ui.updateHud(state, player);
+    ui.updateBoss(enemies.getBoss());
+    ui.setDodgeReady(true);
+    saveNow();
+  }
+
+  function showVictory() {
+    if (mode !== 'playing') return;
+    mode = 'victory';
+    victoryTimer = -1;
+    resetInput();
+    saveNow();
+    ui.showVictory(true, `Level ${state.level} · ${state.gold} gold · ${state.bag.length} in your satchel`);
+  }
+
+  function requestNewRun() {
+    if (save.hasSave() || hasRunStarted) {
+      ui.showConfirm({
+        title: 'Begin a new run?',
+        text: 'Your saved run will be replaced. You start again at the Ashen Gate with nothing but a sword.',
+        confirmLabel: 'New Game',
+        tone: 'primary',
+        onConfirm: () => { beginRun(true); },
+      });
+    } else {
+      beginRun(true);
+    }
+  }
+
+  // ------------------------------------------------------------ UI button wiring
+  ui.buttons.newGame.addEventListener('click', () => requestNewRun());
+  ui.buttons.continueGame.addEventListener('click', () => {
+    const loaded = save.readSave();
+    if (!loaded) {
+      ui.showTitle(null);
+      return;
+    }
+    state = loaded;
+    beginRun(false);
+  });
+  ui.buttons.resume.addEventListener('click', closePause);
+  ui.buttons.startOver.addEventListener('click', () => {
+    ui.showConfirm({
+      title: 'Start over?',
+      text: 'This erases your save: level, gold, gear and dungeon progress. There is no undo.',
+      confirmLabel: 'Erase & Start Over',
+      tone: 'danger',
+      onConfirm: () => { beginRun(true); },
+    });
+  });
+  ui.buttons.bag.addEventListener('click', openBag);
+  ui.buttons.bagClose.addEventListener('click', closeBag);
+  ui.buttons.pause.addEventListener('click', openPause);
+  ui.buttons.retry.addEventListener('click', respawnAtGate);
+  ui.buttons.keepPlaying.addEventListener('click', () => {
+    if (mode !== 'victory') return;
+    ui.showVictory(false);
+    mode = 'playing';
+    resetInput();
+    ui.toast('The throne room is yours to loot.', { color: '#f2bf5b', icon: 'crown' });
+  });
+  ui.buttons.victoryNew.addEventListener('click', () => {
+    ui.showConfirm({
+      title: 'Begin a new run?',
+      text: 'Your victorious run will be saved over. The dungeon will be rebuilt from the first room.',
+      confirmLabel: 'New Game',
+      tone: 'primary',
+      onConfirm: () => { beginRun(true); },
+    });
+  });
+
+  // ------------------------------------------------------------ keyboard
+  const keys = new Set();
+  const joy = { active: false, id: null, x: 0, y: 0 };
+  const input = { moveX: 0, moveY: 0, attack: false, dodge: false };
+
+  window.addEventListener('keydown', (e) => {
+    const code = e.code;
+    if (SPACE_KEYS.has(code) || code === 'Space') e.preventDefault();
+    if (e.repeat) return;
+    if (SPACE_KEYS.has(code)) { keys.add(code); return; }
+    if (code === 'KeyJ') {
+      if (mode === 'playing') { e.preventDefault(); input.attack = true; }
+      return;
+    }
+    if (code === 'Space') {
+      if (mode === 'playing') input.dodge = true;
+      return;
+    }
+    if (code === 'KeyB') {
+      if (ui.isConfirmOpen()) return;
+      e.preventDefault();
+      if (mode === 'playing') openBag();
+      else if (mode === 'bag') closeBag();
+      return;
+    }
+    if (code === 'Escape' || code === 'KeyP') {
+      e.preventDefault();
+      if (ui.isConfirmOpen()) { ui.cancelConfirm(); return; }
+      if (mode === 'playing') openPause();
+      else if (mode === 'paused') closePause();
+      else if (mode === 'bag') closeBag();
+    }
+  });
+  window.addEventListener('keyup', (e) => { keys.delete(e.code); });
+  window.addEventListener('blur', () => {
+    keys.clear();
+    if (joy.active) endJoy({ pointerId: joy.id });
+  });
+
+  // Mouse click on the play field attacks. Touches use the on-screen buttons.
+  canvas.addEventListener('pointerdown', (e) => {
+    if (mode !== 'playing') return;
+    if (e.pointerType === 'mouse' && e.button === 0) {
+      e.preventDefault();
+      input.attack = true;
+    }
+  });
+
+  // ------------------------------------------------------------ touch controls
+  const joyEl = ui.buttons.joystick;
+  const attackBtn = ui.buttons.attack;
+  const dodgeBtn = ui.buttons.dodge;
+
+  function updateJoyFromEvent(e) {
+    const rect = joyEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const max = rect.width * 0.31;
+    let dx = e.clientX - cx;
+    let dy = e.clientY - cy;
+    const len = Math.hypot(dx, dy);
+    const clamped = Math.min(1, len / max);
+    if (len > 0.001) { dx = (dx / len) * clamped * max; dy = (dy / len) * clamped * max; }
+    joy.x = dx / max;
+    joy.y = dy / max;
+    ui.setJoystick(dx, dy);
+  }
+
+  function endJoy(e) {
+    if (!joy.active || (e && e.pointerId !== joy.id)) return;
+    joy.active = false;
+    joy.id = null;
+    joy.x = 0; joy.y = 0;
+    ui.setJoystick(0, 0);
+  }
+
+  joyEl.addEventListener('pointerdown', (e) => {
+    if (mode !== 'playing') return;
+    e.preventDefault();
+    joy.active = true;
+    joy.id = e.pointerId;
+    joy.x = 0; joy.y = 0;
+    try { joyEl.setPointerCapture(e.pointerId); } catch (err) { /* not fatal */ }
+    updateJoyFromEvent(e);
+  });
+  joyEl.addEventListener('pointermove', (e) => {
+    if (!joy.active || e.pointerId !== joy.id) return;
+    e.preventDefault();
+    updateJoyFromEvent(e);
+  });
+  joyEl.addEventListener('pointerup', endJoy);
+  joyEl.addEventListener('pointercancel', endJoy);
+  joyEl.addEventListener('lostpointercapture', endJoy);
+
+  function bindTouchButton(btn, action) {
+    btn.addEventListener('pointerdown', (e) => {
+      if (mode !== 'playing') return;
+      e.preventDefault();
+      input[action] = true;
+      ui.pressButton(btn, true);
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* not fatal */ }
+    });
+    const release = () => ui.pressButton(btn, false);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('lostpointercapture', release);
+  }
+  bindTouchButton(attackBtn, 'attack');
+  bindTouchButton(dodgeBtn, 'dodge');
+
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('dblclick', (e) => e.preventDefault());
+
+  function updateInputAxes() {
+    let mx = 0, mz = 0;
+    if (joy.active) {
+      const mag = Math.hypot(joy.x, joy.y);
+      if (mag > 0.16) {
+        const scaled = Math.min(1, (mag - 0.16) / 0.7);
+        mx = (joy.x / mag) * scaled;
+        mz = (joy.y / mag) * scaled;
+      }
+    }
+    if (mx === 0 && mz === 0) {
+      if (keys.has('KeyW') || keys.has('ArrowUp')) mz -= 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) mz += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+      const len = Math.hypot(mx, mz);
+      if (len > 1) { mx /= len; mz /= len; }
+    }
+    input.moveX = mx;
+    input.moveY = mz;
+  }
+
+  // ------------------------------------------------------------ resize + visibility
+  function onResize() {
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(viewW, viewH, false);
+    camera.aspect = viewW / viewH;
+    camera.updateProjectionMatrix();
+    if (mode === 'title' || mode === 'paused' || mode === 'bag' || mode === 'victory' || firstFrame) updateCamera(0.016, true);
+  }
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => window.setTimeout(onResize, 160));
+
+  function persistOnHide() {
+    if (mode === 'playing') {
+      saveNow();
+      openPause();
+    } else if (mode === 'paused' || mode === 'bag' || mode === 'victory' || mode === 'dead') {
+      saveNow();
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) persistOnHide();
+    else last = performance.now();
+  });
+  window.addEventListener('pagehide', persistOnHide);
+
+  // ------------------------------------------------------------ per-frame update
+  const idleInput = { moveX: 0, moveY: 0, attack: false, dodge: false };
+
+  function updatePlaying(dt) {
+    updateInputAxes();
+    player.update(dt, input, state, playerCtx);
+    input.attack = false;
+    input.dodge = false;
+    if (mode !== 'playing') return;
+
+    enemyCtx.playerPos = player.pos;
+    enemyCtx.playing = true;
+    enemyCtx.playerDead = player.dead;
+    enemies.update(dt, enemyCtx);
+    if (mode !== 'playing') return;
+
+    // Room transitions happen when the hero's center enters a new room.
+    const rid = world.roomAt(player.pos.x, player.pos.z);
+    if (rid >= 0 && rid !== state.room) {
+      state.position.x = player.pos.x;
+      state.position.z = player.pos.z;
+      enterRoom(rid);
+    }
+
+    loot.update(dt, player.pos, true);
+
+    // Chests open when the hero walks up to them.
+    const opened = world.checkChest(player.pos);
+    if (opened) {
+      state.flags.openedChests = world.getOpenedChests();
+      // Spill the treasure toward the middle of the room so it is easy to reach.
+      const room = world.ROOMS[state.room];
+      let ix = (room.x1 + room.x2) / 2 - opened.x, iz = (room.z1 + room.z2) / 2 - opened.z;
+      const il = Math.hypot(ix, iz) || 1;
+      const spot = { x: opened.x + (ix / il) * 1.45, z: opened.z + (iz / il) * 1.45 };
+      loot.spawnGold(spot, opened.loot.gold, { spread: 2.1, delay: 0.2 });
+      if (opened.loot.gear) loot.spawnGear(spot, null, { rarity: opened.loot.gear, level: state.level, delay: 0.45 });
+      fx.burst({ x: opened.x, z: opened.z }, FLOOR_COLORS.gold, 18, { y: 1.0, speed: 2.5, up: 3.6, life: 0.7, gravity: 8, size: 0.85, spread: 0.5 });
+      addShake(0.16);
+      ui.toast('Chest opened!', { color: '#f2bf5b' });
+      saveNow();
+    }
+
+    if (victoryTimer > 0) {
+      victoryTimer -= dt;
+      if (victoryTimer <= 0) showVictory();
+    }
+
+    saveTimer -= dt;
+    if (saveTimer <= 0) saveNow();
+    if (saveDirty && mode === 'playing') saveNow();
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    let dt = (now - last) / 1000;
+    last = now;
+    if (!Number.isFinite(dt) || dt <= 0) dt = 0.016;
+    dt = Math.min(0.05, dt);
+
+    world.update(dt);
+
+    if (mode === 'title') {
+      player.update(dt, idleInput, state, {});
+      updateCamera(dt, false);
+    } else if (mode === 'playing') {
+      updatePlaying(dt);
+      if (mode === 'playing') {
+        updateCamera(dt, false);
+        ui.updateHud(state, player);
+        ui.updateBoss(enemies.getBoss());
+        ui.setDodgeReady(player.rolling || player.dodgeCooldown <= 0);
+      }
+    }
+    if (mode === 'dead') {
+      player.update(dt, idleInput, state, {});
+      enemyCtx.playing = false;
+      enemyCtx.playerDead = true;
+      enemies.update(dt, enemyCtx);
+      updateCamera(dt, false);
+    }
+
+    if (shake > 0) shake = Math.max(0, shake - dt * (1.8 + shake * 3));
+    fx.update(dt);
+    updateSlash(dt);
+    renderer.render(scene, camera);
+
+    if (firstFrame) {
+      firstFrame = false;
+      ui.fadeBoot();
+    }
+  }
+
+  // ------------------------------------------------------------ start at the title screen
+  showTitle();
+  onResize();
+  requestAnimationFrame((now) => { last = now; frame(now); });
+
+  // Small hook for debugging and for later features. It is not used by the UI.
+  window.__bladebound = {
+    get mode() { return mode; },
+    get state() { return state; },
+    get player() { return player; },
+    get enemies() { return enemies; },
+    get loot() { return loot; },
+    world, save, ui, models,
+    xpNeeded,
+    startNew: () => beginRun(true),
+    continueRun: () => { const loaded = save.readSave(); if (loaded) { state = loaded; beginRun(false); } },
+    enterRoom: (n) => { enterRoom(n, { silentBanner: false }); },
+    grantXp: (amount) => {
+      const gained = player.gainXp(state, amount);
+      if (gained > 0) { ui.showLevelUp(state.level); ui.updateHud(state, player); }
+      return gained;
+    },
+    spawnGearNearHero: (rarity = null, slot = null) => {
+      const g = generateGear(state.level, rarity);
+      if (slot) { g.slot = slot; g.stat = slot === 'weapon' ? 'attack' : 'vitality'; }
+      loot.spawnGear({ x: player.pos.x + 0.7, z: player.pos.z - 0.4 }, g, { delay: 0 });
+      return g;
+    },
+    openPause, closePause, openBag, closeBag, respawnAtGate,
+    saveNow, readSave: () => save.readSave(),
+    stats: () => ({
+      calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
+    }),
+    gotoRoom: (n) => {
+      const def = world.ROOMS[n];
+      if (!def) return;
+      if (mode === 'title') {
+        hasRunStarted = true;
+        ui.hideAllModals(); ui.hideTitle(); ui.showHud(true);
+        mode = 'playing';
+        resetInput();
+      }
+      player.pos.set(def.spawn.x, 0, def.spawn.z);
+      player.vel.x = 0; player.vel.z = 0; player.knock.x = 0; player.knock.z = 0;
+      state.room = n; state.position = { x: def.spawn.x, z: def.spawn.z };
+      victoryTimer = -1;
+      enterRoom(n, { silentBanner: true });
+      ui.showBanner(`Room ${def.numeral}`, def.name);
+      updateCamera(0.016, true);
+      ui.updateHud(state, player); ui.updateBoss(enemies.getBoss());
+    },
+    hurtPlayer: (amount) => {
+      player.invuln = 0; player.dodgeInvuln = 0;
+      handlePlayerHit(amount, null, player.pos.x, player.pos.z - 1);
+    },
+  };
+}
+
+function bootError(error) {
+  console.error(error);
+  const boot = document.getElementById('boot');
+  const text = document.getElementById('boot-text');
+  if (boot && text) {
+    boot.style.display = 'flex';
+    boot.classList.remove('is-hidden');
+    boot.classList.add('is-error');
+    text.textContent = 'Bladebound could not start. Reload the page. If this is an iPhone, check that WebGL is on in Settings > Safari > Advanced.';
+  }
+}
+
+try {
+  boot();
+} catch (error) {
+  bootError(error);
+}

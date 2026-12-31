@@ -1,0 +1,4 @@
+# Local verification screenshots and artifacts
+shots/
+*.log
+.DS_Store

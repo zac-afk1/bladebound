@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#070a12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Bladebound — a low-poly dungeon hack and slash for iPhone Safari and desktop.">
+  <title>Bladebound — Emberdeep</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="module" src="./js/main.js"></script>
+</head>
+<body>
+  <!-- Inline icons. No image files are used anywhere in this game. -->
+  <svg class="svg-defs" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-sword" viewBox="0 0 24 24"><path d="M20 4 9 15"/><path d="M15 4h5v5"/><path d="m5 13 6 6"/><path d="m7 17-3 3"/><path d="m4 14 6 6"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5 19 12 7 19.5V4.5Z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-dodge" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 1 2.1 5"/><path d="M5 7v5h5"/></symbol>
+      <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 8h12l1.5 11.5a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5L6 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+      <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5 15 12l-3 4.5L9 12l3-4.5Z"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-crown" viewBox="0 0 24 24"><path d="m3 8 4.7 3.6L12 5l4.3 6.6L21 8l-1.8 10H4.8L3 8Z"/><path d="M5 21h14"/></symbol>
+      <symbol id="i-skull" viewBox="0 0 24 24"><path d="M12 3c-4.4 0-7.5 3-7.5 7.2 0 2.6 1.2 4.4 3 5.6V19h9v-3.2c1.8-1.2 3-3 3-5.6C19.5 6 16.4 3 12 3Z"/><circle cx="9" cy="11" r="1.6" fill="currentColor" stroke="none"/><circle cx="15" cy="11" r="1.6" fill="currentColor" stroke="none"/><path d="M10 19v-2M14 19v-2"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 19 6v5.2c0 4.4-2.9 7.6-7 9.8-4.1-2.2-7-5.4-7-9.8V6l7-3Z"/></symbol>
+      <symbol id="i-armour" viewBox="0 0 24 24"><path d="M8 4 4.5 6.5 3 11l3 1.2V20h12v-7.8L21 11l-1.5-4.5L16 4l-2 2h-4L8 4Z"/><path d="M12 6v14"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></symbol>
+    </defs>
+  </svg>
+
+  <div id="game-root">
+    <canvas id="game-canvas" aria-label="Bladebound dungeon view"></canvas>
+    <div id="vignette" class="vignette" aria-hidden="true"></div>
+    <div id="low-hp-vignette" class="low-hp-vignette" aria-hidden="true"></div>
+    <div id="hit-vignette" class="hit-vignette" aria-hidden="true"></div>
+    <div id="float-layer" class="float-layer" aria-hidden="true"></div>
+
+    <!-- ================= HUD ================= -->
+    <div id="hud" class="hud is-hidden">
+      <section class="hero-card" aria-label="Hero status">
+        <div class="level-badge" title="Level"><span class="level-label">LV</span><span id="level-value">1</span></div>
+        <div class="hero-bars">
+          <div class="hero-row">
+            <span class="hero-name">The Wanderer</span>
+            <span id="hp-text" class="hp-text">110 / 110</span>
+          </div>
+          <div class="meter hp-meter" role="progressbar" aria-label="Health" aria-valuemin="0" aria-valuemax="110" aria-valuenow="110">
+            <div id="hp-fill" class="meter-fill"></div>
+            <div class="meter-shine"></div>
+          </div>
+          <div class="meter xp-meter" role="progressbar" aria-label="Experience" aria-valuemin="0" aria-valuemax="55" aria-valuenow="0">
+            <div id="xp-fill" class="meter-fill"></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="room-plaque" aria-live="polite">
+        <span id="room-kicker" class="room-kicker">Emberdeep · Room I</span>
+        <strong id="room-name" class="room-name">The Ashen Gate</strong>
+        <span id="objective" class="objective">Descend to the Throne of Ash</span>
+      </div>
+
+      <div class="top-actions">
+        <div class="gold-pill" aria-label="Gold">
+          <svg class="icon" aria-hidden="true"><use href="#i-coin"></use></svg>
+          <span id="gold-value">0</span>
+        </div>
+        <button id="bag-btn" type="button" class="icon-btn" aria-label="Open satchel">
+          <svg class="icon" aria-hidden="true"><use href="#i-bag"></use></svg>
+          <span id="bag-count" class="bag-count is-zero">0</span>
+        </button>
+        <button id="pause-btn" type="button" class="icon-btn" aria-label="Pause game">
+          <svg class="icon" aria-hidden="true"><use href="#i-pause"></use></svg>
+        </button>
+      </div>
+
+      <div id="boss-bar" class="boss-bar is-hidden" aria-live="polite">
+        <div class="boss-row">
+          <svg class="icon boss-icon" aria-hidden="true"><use href="#i-crown"></use></svg>
+          <span id="boss-name" class="boss-name">The Hollow King</span>
+          <span id="boss-hp-text" class="boss-hp-text"></span>
+        </div>
+        <div class="meter boss-meter"><div id="boss-fill" class="meter-fill"></div></div>
+      </div>
+
+      <div id="desktop-hints" class="desktop-hints only-desktop" aria-label="Keyboard controls">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows <em>Move</em></span>
+        <span><kbd>J</kbd> or click <em>Attack</em></span>
+        <span><kbd>Space</kbd> <em>Dodge</em></span>
+        <span><kbd>B</kbd> <em>Satchel</em></span>
+        <span><kbd>Esc</kbd> <em>Pause</em></span>
+      </div>
+
+      <div id="touch-controls" class="touch-controls" aria-label="Touch controls">
+        <div id="joystick" class="joystick" role="group" aria-label="Movement joystick">
+          <div class="joystick-base"></div>
+          <div class="joystick-arrows" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div id="joystick-knob" class="joystick-knob"></div>
+        </div>
+        <div class="action-buttons">
+          <button id="dodge-btn" type="button" class="touch-btn dodge-btn" aria-label="Dodge roll">
+            <svg class="icon" aria-hidden="true"><use href="#i-dodge"></use></svg>
+            <span>Dodge</span>
+          </button>
+          <button id="attack-btn" type="button" class="touch-btn attack-btn" aria-label="Attack">
+            <svg class="icon" aria-hidden="true"><use href="#i-sword"></use></svg>
+            <span>Attack</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+    </div>
+
+    <div id="room-banner" class="room-banner" aria-live="polite">
+      <span id="room-banner-kicker" class="banner-kicker">Room I</span>
+      <strong id="room-banner-title" class="banner-title">The Ashen Gate</strong>
+    </div>
+
+    <div id="levelup-banner" class="levelup-banner" aria-live="polite">
+      <span class="levelup-kicker"><svg class="icon" aria-hidden="true"><use href="#i-spark"></use></svg> Level Up <svg class="icon" aria-hidden="true"><use href="#i-spark"></use></svg></span>
+      <strong id="levelup-level">Level 2</strong>
+      <em>Wounds close. Your blade strikes harder.</em>
+    </div>
+
+    <!-- ================= TITLE ================= -->
+    <section id="title-screen" class="screen title-screen" aria-label="Bladebound title screen">
+      <div class="title-glow" aria-hidden="true"></div>
+      <div class="title-content">
+        <p class="title-eyebrow"><span></span> A dungeon hack &amp; slash <span></span></p>
+        <h1 class="logo" aria-label="Bladebound"><span class="logo-blade">BLADE</span><span class="logo-bound">BOUND</span></h1>
+        <p class="title-tagline">Six chambers. One buried king.<br>Take up your blade.</p>
+        <div class="title-actions">
+          <button id="btn-new" type="button" class="btn btn-primary btn-big">
+            <svg class="icon" aria-hidden="true"><use href="#i-sword"></use></svg>
+            <span>New Game</span>
+          </button>
+          <button id="btn-continue" type="button" class="btn btn-ghost btn-big is-hidden">
+            <svg class="icon" aria-hidden="true"><use href="#i-play"></use></svg>
+            <span>Continue</span>
+            <small id="continue-meta"></small>
+          </button>
+        </div>
+        <div class="title-controls only-desktop" aria-label="Controls">
+          <div class="control-card"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
+          <div class="control-card"><span class="keys"><kbd>J</kbd><span class="key-or">/</span><span class="mouse-glyph"></span></span><span>Attack</span></div>
+          <div class="control-card"><span class="keys"><kbd class="wide">Space</kbd></span><span>Dodge</span></div>
+        </div>
+        <div class="title-touch-tips only-touch" aria-label="Touch controls">
+          <span><svg class="icon" aria-hidden="true"><use href="#i-dodge"></use></svg> Left thumb to move</span>
+          <span><svg class="icon" aria-hidden="true"><use href="#i-sword"></use></svg> Right thumb to fight</span>
+        </div>
+      </div>
+      <p class="title-foot">Emberdeep awaits · Made for iPhone Safari and desktop</p>
+      <span class="title-corner">Chapter I · The Hollow King</span>
+    </section>
+
+    <!-- ================= SATCHEL ================= -->
+    <div id="bag-screen" class="modal-layer is-hidden" role="dialog" aria-modal="true" aria-labelledby="bag-title" aria-hidden="true">
+      <div class="scrim" data-close="bag"></div>
+      <aside class="satchel">
+        <header class="satchel-head">
+          <div>
+            <span class="eyebrow">Inventory</span>
+            <h2 id="bag-title">Satchel</h2>
+          </div>
+          <button id="bag-close" type="button" class="icon-btn" aria-label="Close satchel">
+            <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+          </button>
+        </header>
+        <section class="satchel-section">
+          <h3>Equipped</h3>
+          <div id="equipped-list" class="equipped-list"></div>
+        </section>
+        <section class="satchel-section satchel-bag">
+          <h3>Bag <span id="bag-panel-count" class="bag-panel-count">0 / 8</span></h3>
+          <div id="bag-list" class="bag-list"></div>
+          <p class="satchel-tip">Tap an item to equip it. Better gear equips automatically when you pick it up.</p>
+        </section>
+      </aside>
+    </div>
+
+    <!-- ================= PAUSE ================= -->
+    <section id="pause-screen" class="screen overlay-screen is-hidden" aria-label="Game paused" aria-hidden="true">
+      <div class="overlay-card">
+        <span class="eyebrow">The dungeon waits</span>
+        <h2>Paused</h2>
+        <p id="pause-summary" class="overlay-sub">Level 1 · 0 gold</p>
+        <div class="overlay-actions">
+          <button id="btn-resume" type="button" class="btn btn-primary btn-big">Resume</button>
+          <button id="btn-start-over" type="button" class="btn btn-danger-ghost">Start Over</button>
+        </div>
+        <p class="overlay-fine">Your run saves automatically at each room and whenever you find loot.</p>
+      </div>
+    </section>
+
+    <!-- ================= DEATH ================= -->
+    <section id="death-screen" class="screen overlay-screen death-screen is-hidden" aria-label="You have fallen" aria-hidden="true">
+      <div class="overlay-card">
+        <div class="overlay-emblem danger"><svg class="icon" aria-hidden="true"><use href="#i-skull"></use></svg></div>
+        <span class="eyebrow danger">The dark takes you</span>
+        <h2>You Have Fallen</h2>
+        <p id="death-summary" class="overlay-sub"></p>
+        <div class="overlay-actions">
+          <button id="btn-retry" type="button" class="btn btn-primary btn-big">Try Again</button>
+        </div>
+        <p class="overlay-fine">You wake at the Ashen Gate with your gear, gold and level intact.</p>
+      </div>
+    </section>
+
+    <!-- ================= VICTORY ================= -->
+    <section id="victory-screen" class="screen overlay-screen victory-screen is-hidden" aria-label="Victory" aria-hidden="true">
+      <div class="overlay-card victory-card">
+        <div class="overlay-emblem gold"><svg class="icon" aria-hidden="true"><use href="#i-crown"></use></svg></div>
+        <span class="eyebrow">Emberdeep falls silent</span>
+        <h2>The Hollow King Falls</h2>
+        <p id="victory-summary" class="overlay-sub"></p>
+        <div class="overlay-actions">
+          <button id="btn-keep-playing" type="button" class="btn btn-primary btn-big">Keep Exploring</button>
+          <button id="btn-victory-new" type="button" class="btn btn-ghost">New Game</button>
+        </div>
+        <p class="overlay-fine">The throne room's treasure is yours. Loot the ashes before you leave.</p>
+      </div>
+    </section>
+
+    <!-- ================= CONFIRM ================= -->
+    <div id="confirm-screen" class="modal-layer confirm-layer is-hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text" aria-hidden="true">
+      <div class="scrim" data-close="confirm"></div>
+      <div class="confirm-card">
+        <h2 id="confirm-title">Start over?</h2>
+        <p id="confirm-text"></p>
+        <div class="overlay-actions">
+          <button id="confirm-cancel" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="confirm-ok" type="button" class="btn btn-danger">Start over</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="boot" class="boot-screen" role="status">
+      <div class="boot-inner">
+        <div class="boot-mark"><svg class="icon" aria-hidden="true"><use href="#i-sword"></use></svg></div>
+        <strong class="boot-title">BLADEBOUND</strong>
+        <span id="boot-text" class="boot-text">Lighting the torches…</span>
+        <div class="boot-bar"><i></i></div>
+      </div>
+    </div>
+    <noscript><div class="noscript">Bladebound needs JavaScript. Turn it on and reload.</div></noscript>
+  </div>
+</body>
+</html>
