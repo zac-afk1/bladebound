@@ -6,9 +6,54 @@ import * as world from './world.js';
 import * as save from './save.js';
 import { Player, HERO_RADIUS, xpNeeded } from './player.js';
 import { EnemyManager } from './enemies.js';
-import { LootManager, generateGear, gearStatLabel, rarityMeta, compareGear, gearScore } from './loot.js';
+import { LootManager, generateGear, gearStatLabel, rarityMeta, gearScore } from './loot.js';
 import { UI } from './ui.js';
 import { Shell } from './shell.js';
+
+// Hit feel modules are optional: load them if they exist, then guard every call so a
+// missing file can never stop the game.
+let FX = null;
+let Audio = null;
+
+function fxCall(name, ...args) {
+  if (!FX || typeof FX[name] !== 'function') return undefined;
+  try { return FX[name](...args); } catch (error) { return undefined; }
+}
+
+function sfx(name, opts) {
+  if (!Audio || typeof Audio.play !== 'function') return;
+  try { Audio.play(name, opts); } catch (error) { /* sound is optional */ }
+}
+
+function sfxLowHp(ratio) {
+  if (!Audio || typeof Audio.lowHp !== 'function') return;
+  try { Audio.lowHp(ratio); } catch (error) { /* sound is optional */ }
+}
+
+const GEAR_SLOTS = ['weapon', 'armour', 'helm', 'ring'];
+
+/** Sum one stat across all worn gear, including old single-value item shapes. */
+function totalStat(equipped, key) {
+  if (!equipped || typeof equipped !== 'object') return 0;
+  let total = 0;
+  for (const slot of GEAR_SLOTS) {
+    const item = equipped[slot];
+    if (!item) continue;
+    if (Array.isArray(item.stats) && item.stats.length) {
+      for (const s of item.stats) {
+        if (s && s.key === key) total += Number(s.value) || 0;
+      }
+    } else {
+      const value = Number(item.value) || 0;
+      if (key === 'damage' && slot === 'weapon') total += value;
+      else if (key === 'hp' && slot === 'armour') total += value;
+      else if (key === 'armour' && slot === 'helm') total += value;
+      else if (key === 'crit' && slot === 'ring') total += value;
+      else if (key === 'gold' && slot === 'ring') total += value;
+    }
+  }
+  return total;
+}
 
 const SPACE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const FLOOR_COLORS = { crate: 0x9a6a3d, barrel: 0x7d5636, spark: 0xfff0c8, gold: 0xffd35a, dust: 0xcbb99b };
@@ -155,6 +200,7 @@ function boot() {
   const enemies = new EnemyManager(scene);
   const loot = new LootManager(scene);
   const fx = new Fx(scene);
+  fxCall('init', scene);
 
   // Slash trail (one mesh, re-shaped for each combo).
   const slashGroup = new THREE.Group();
@@ -192,10 +238,11 @@ function boot() {
   // Optional bridge to js/fx.js and js/audio.js (window.__bladeboundFX), when those modules are loaded.
   function pushSettingsToFx() {
     try {
-      const fx = window.__bladeboundFX;
+      const fx = FX || window.__bladeboundFX;
       if (!fx) return;
-      if (typeof fx.setShakeEnabled === 'function') fx.setShakeEnabled(settings.shake);
+      // Write both values in one call so a stale mute value cannot bounce back through bladebound:fxchange.
       if (typeof fx.writeFxSettings === 'function') fx.writeFxSettings({ shake: settings.shake, muted: settings.mute });
+      else if (typeof fx.setShakeEnabled === 'function') fx.setShakeEnabled(settings.shake);
     } catch (error) { /* the FX module is optional */ }
   }
   pushSettingsToFx();
@@ -292,6 +339,11 @@ function boot() {
 
   function addShake(amount) {
     if (!settings.shake) return;
+    // Use the shared hit-feel shake when it is loaded; keep the old fallback when it is not.
+    if (FX && typeof FX.shake === 'function') {
+      fxCall('shake', amount);
+      return;
+    }
     shake = Math.max(shake, amount);
   }
 
@@ -337,7 +389,15 @@ function boot() {
 
   function handleSwing(swing) {
     spawnSlash(swing);
-    const hits = enemies.hitArc(swing.origin, swing.dirX, swing.dirZ, swing.range, swing.arcCos, swing.damage, swing.knockback, swing.heavy, enemyCtx);
+    sfx('swing', { heavy: !!swing.heavy });
+    // Roll crit from the worn gear's total crit percent: x1.5 damage and heavy feedback.
+    let damage = swing.damage;
+    const critChance = totalStat(state.equipped, 'crit') / 100;
+    const isCrit = critChance > 0 && Math.random() < critChance;
+    if (isCrit) damage *= 1.5;
+    enemyCtx.crit = isCrit;
+    const hits = enemies.hitArc(swing.origin, swing.dirX, swing.dirZ, swing.range, swing.arcCos, damage, swing.knockback, swing.heavy, enemyCtx);
+    enemyCtx.crit = false;
     const events = world.damageProps(swing.origin, swing.dirX, swing.dirZ, swing.range, swing.arcCos, swing.heavy);
     for (const ev of events) {
       if (ev.kind === 'hit') {
@@ -349,7 +409,8 @@ function boot() {
         const gold = ev.propType === 'crate' ? 2 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 3);
         loot.spawnGold({ x: ev.x, z: ev.z }, gold, { spread: 1.6 });
         if (Math.random() < (ev.propType === 'crate' ? 0.1 : 0.06)) {
-          loot.spawnGear({ x: ev.x, z: ev.z }, null, { level: state.level, delay: 0.6 });
+          const dropped = loot.spawnGear({ x: ev.x, z: ev.z }, null, { level: state.level, delay: 0.6 });
+          if (dropped) fxCall('gearPuff', { x: ev.x, z: ev.z }, rarityMeta(dropped.rarity).glow);
         }
       }
     }
@@ -357,11 +418,12 @@ function boot() {
   }
 
   function handleEnemyHit(enemy, damage, heavy, killed) {
-    floatAt(enemy.pos.x, enemyCenter(enemy) + 0.75, enemy.pos.z, String(Math.round(damage)), heavy ? 'heavy' : 'dmg');
-    fx.burst({ x: enemy.pos.x, z: enemy.pos.z }, heavy ? FLOOR_COLORS.gold : FLOOR_COLORS.spark, heavy ? 10 : 5, {
-      y: enemyCenter(enemy), speed: 3.4, up: 2.7, life: 0.34, gravity: 9, size: 0.72, spread: 0.35,
-    });
-    addShake(heavy ? 0.24 : 0.07);
+    const crit = !!enemyCtx.crit;
+    const strong = !!heavy || crit;
+    floatAt(enemy.pos.x, enemyCenter(enemy) + 0.75, enemy.pos.z, String(Math.round(damage)), strong ? 'heavy' : 'dmg');
+    fxCall('hitSparks', { x: enemy.pos.x, z: enemy.pos.z }, { y: enemyCenter(enemy), heavy: strong });
+    sfx('hit', { heavy: strong });
+    addShake(strong ? 0.24 : 0.07);
     if (enemy.def.boss) ui.updateBoss(enemies.getBoss());
   }
 
@@ -372,24 +434,27 @@ function boot() {
     const boss = !!def.boss;
     state.run.kills += 1;
 
-    fx.burst(pos, def.burst, boss ? 46 : 20, {
-      y: cy, speed: boss ? 5.2 : 3.9, up: boss ? 5.6 : 3.9,
-      life: boss ? 0.95 : 0.72, gravity: boss ? 8 : 12, size: boss ? 1.3 : 0.95, spread: 0.7,
-    });
-    if (boss) fx.burst(pos, FLOOR_COLORS.gold, 20, { y: cy, speed: 4.4, up: 5, life: 0.85, gravity: 8, size: 1.0, spread: 0.6 });
+    fxCall('crumble', pos, def.burst, { y: cy, boss });
+    sfx('death', { boss });
     addShake(boss ? 0.9 : 0.2);
 
     const gold = def.gold[0] + Math.floor(Math.random() * (def.gold[1] - def.gold[0] + 1));
     loot.spawnGold(pos, gold, { spread: boss ? 2.8 : 1.8 });
     if (boss || Math.random() < def.gearChance) {
       const forced = boss ? (Math.random() < 0.4 ? 'epic' : 'rare') : null;
-      loot.spawnGear(pos, null, { rarity: forced, level: state.level + (boss ? 1 : 0), delay: boss ? 0.55 : 0.35 });
-      if (boss) loot.spawnGear({ x: enemy.pos.x + 0.5, z: enemy.pos.z + 0.3 }, null, { level: state.level + 1, delay: 0.65 });
+      const dropped = loot.spawnGear(pos, null, { rarity: forced, level: state.level + (boss ? 1 : 0), delay: boss ? 0.55 : 0.35 });
+      if (dropped) fxCall('gearPuff', pos, rarityMeta(dropped.rarity).glow);
+      if (boss) {
+        const spot = { x: enemy.pos.x + 0.5, z: enemy.pos.z + 0.3 };
+        const extra = loot.spawnGear(spot, null, { level: state.level + 1, delay: 0.65 });
+        if (extra) fxCall('gearPuff', spot, rarityMeta(extra.rarity).glow);
+      }
     }
 
     const gained = player.gainXp(state, def.xp);
     if (gained > 0) {
-      fx.burst({ x: player.pos.x, z: player.pos.z }, FLOOR_COLORS.gold, 34, { y: 0.5, speed: 3.4, up: 5.6, life: 0.9, gravity: 6, size: 0.9, spread: 0.4 });
+      fxCall('levelUp', { x: player.pos.x, z: player.pos.z });
+      sfx('levelup');
       ui.showLevelUp(state.level);
       floatAt(player.pos.x, 2.55, player.pos.z, 'LEVEL UP', 'heal');
       addShake(0.2);
@@ -403,7 +468,7 @@ function boot() {
       for (const other of enemies.enemies) {
         if (other === enemy || other.dead) continue;
         other._die();
-        fx.burst({ x: other.pos.x, z: other.pos.z }, other.def.burst, 14, { y: enemyCenter(other), speed: 3.2, up: 3.2, life: 0.6, gravity: 10, size: 0.9, spread: 0.5 });
+        fxCall('crumble', { x: other.pos.x, z: other.pos.z }, other.def.burst, { y: enemyCenter(other), boss: !!other.def.boss });
       }
       ui.toast('The Hollow King is slain!', { color: '#cb7bff' });
     }
@@ -420,12 +485,12 @@ function boot() {
     addShake(0.36);
     ui.updateHud(state, player);
     floatAt(player.pos.x, 2.35, player.pos.z, `-${Math.max(1, Math.round(damage))}`, 'player');
-    fx.burst({ x: player.pos.x, z: player.pos.z }, 0xff5a5a, 8, { y: 1.2, speed: 2.5, up: 2.3, life: 0.4, gravity: 8, size: 0.8, spread: 0.3 });
+    fxCall('playerHurt', { x: player.pos.x, z: player.pos.z });
     if (player.dead) onPlayerDeath();
   }
 
   const enemyCtx = {
-    playerPos: player.pos, playing: false, playerDead: false,
+    playerPos: player.pos, playing: false, playerDead: false, crit: false,
     onHitPlayer: handlePlayerHit,
     onEnemyHit: handleEnemyHit,
     onEnemyKilled: handleEnemyKilled,
@@ -443,7 +508,7 @@ function boot() {
   const playerCtx = {
     findAim: ctxFindAim,
     onDodge: (dir, pos) => {
-      fx.burst({ x: pos.x, z: pos.z }, FLOOR_COLORS.dust, 7, { y: 0.25, speed: 1.3, up: 1.5, life: 0.4, gravity: -0.6, size: 0.65, spread: 0.5 });
+      fxCall('rollDust', { x: pos.x, z: pos.z }, dir);
       addShake(0.07);
     },
     onSwing: handleSwing,
@@ -451,9 +516,11 @@ function boot() {
 
   // ------------------------------------------------------------ loot rules
   loot.onGold = (value, drop) => {
-    state.gold += value;
-    state.run.goldFound += value;
-    fx.burst({ x: drop.root.position.x, z: drop.root.position.z }, FLOOR_COLORS.gold, 4, { y: 0.45, speed: 1.1, up: 1.6, life: 0.34, gravity: 4, size: 0.45, spread: 0.25 });
+    const gain = Math.round(value * (1 + totalStat(state.equipped, 'gold') / 100));
+    state.gold += gain;
+    state.run.goldFound += gain;
+    fxCall('coinSparkle', { x: drop.root.position.x, z: drop.root.position.z });
+    sfx('coin');
     markDirty();
   };
 
@@ -485,7 +552,8 @@ function boot() {
     noteBestItem(gear);
     const meta = rarityMeta(gear.rarity);
     const current = state.equipped[gear.slot];
-    if (!current || compareGear(gear, current) > 0) {
+    const dropPos = { x: drop.root.position.x, z: drop.root.position.z };
+    if (!current || gearScore(gear) > gearScore(current)) {
       state.equipped[gear.slot] = gear;
       player.recalcStats(true);
       if (current) {
@@ -493,10 +561,10 @@ function boot() {
           state.bag.push(current);
         } else {
           // Bag is full: leave the old piece on the floor rather than delete it.
-          loot.spawnGear({ x: drop.root.position.x, z: drop.root.position.z }, current, { delay: 1.8, spread: 0.4 });
+          loot.spawnGear(dropPos, current, { delay: 1.8, spread: 0.4 });
         }
       }
-      fx.burst({ x: drop.root.position.x, z: drop.root.position.z }, meta.glow, 12, { y: 0.7, speed: 2.2, up: 2.8, life: 0.55, gravity: 6, size: 0.75, spread: 0.35 });
+      fxCall('gearPuff', dropPos, meta.glow);
       ui.toast(`Equipped ${gear.name} · ${gearStatLabel(gear)}`, { color: meta.color, icon: gearIcon(gear.slot) });
       ui.updateHud(state, player);
       markDirty();
@@ -504,7 +572,7 @@ function boot() {
     }
     if (state.bag.length < save.MAX_BAG) {
       state.bag.push(gear);
-      fx.burst({ x: drop.root.position.x, z: drop.root.position.z }, meta.glow, 8, { y: 0.7, speed: 1.8, up: 2.4, life: 0.5, gravity: 6, size: 0.65, spread: 0.3 });
+      fxCall('gearPuff', dropPos, meta.glow);
       ui.toast(`Satchel: ${gear.name} · ${gearStatLabel(gear)}`, { color: meta.color, icon: 'bag' });
       ui.updateHud(state, player);
       markDirty();
@@ -568,10 +636,16 @@ function boot() {
     const def = world.loadRoom(roomId);
     loot.clear();
     fx.clear();
+    fxCall('clear');
     slashGroup.visible = false;
     enemies.spawnRoom(def, state);
     ui.setRoom(def);
     if (!opts.silentBanner) ui.showBanner(`Room ${def.numeral}`, def.name);
+    sfx('room');
+    const list = Array.isArray(def.enemies) ? def.enemies : [];
+    const bossHere = list.some((e) => e.type === 'warden'
+      || (e.type === 'boss' && !(state.flags && state.flags.bossDefeated)));
+    if (bossHere) sfx('bossroar');
     saveNow();
   }
 
@@ -580,13 +654,15 @@ function boot() {
     if (isNew) {
       if (activeSlot < 0 || activeSlot >= save.SLOT_COUNT) activeSlot = Math.max(0, save.firstEmptySlot());
       state = save.newState();
+      // The class picker stores its choice in the side key before it starts the run.
+      try {
+        const picked = localStorage.getItem('bladebound.save.v1.class');
+        if (['warrior', 'rogue', 'mage', 'cleric'].includes(picked)) state.class = picked;
+      } catch (error) { /* storage blocked */ }
     } else if (activeSlot < 0) {
       activeSlot = Math.max(0, save.mostRecentSlot());
     }
     hasRunStarted = true;
-    // The v2 save keeps all four worn slots, so the loot bag's localStorage mirror is not needed.
-    // Clear it when a run starts from a slot so a stale helm/ring from another slot is never read.
-    try { localStorage.removeItem('bladebound.inv.v1'); } catch (error) { /* storage blocked */ }
     world.syncOpenedChests(state.flags.openedChests || []);
     const def = world.ROOMS[state.room] || world.ROOMS[0];
     if (!world.isWalkable(state.position.x, state.position.z, HERO_RADIUS)) {
@@ -605,6 +681,7 @@ function boot() {
     resetInput();
     player.resetForRun(state, state.position.x, state.position.z, Math.PI);
     fx.clear();
+    fxCall('clear');
     enterRoom(state.room, { silentBanner: true });
     ui.showBanner(`Room ${def.numeral}`, def.name);
     ui.updateHud(state, player);
@@ -623,6 +700,7 @@ function boot() {
     enemies.clear();
     loot.clear();
     fx.clear();
+    fxCall('clear');
     slashGroup.visible = false;
     resetInput();
     shell.closeSheets();
@@ -695,6 +773,7 @@ function boot() {
     victoryTimer = -1;
     player.revive(def.spawn.x, def.spawn.z, Math.PI);
     fx.clear();
+    fxCall('clear');
     slashGroup.visible = false;
     ui.showDeath(false);
     mode = 'playing';
@@ -957,6 +1036,7 @@ function boot() {
     input.attack = false;
     input.dodge = false;
     if (mode !== 'playing') return;
+    if (!player.dead) sfxLowHp(player.hp / Math.max(1, player.maxHp));
 
     enemyCtx.playerPos = player.pos;
     enemyCtx.playing = true;
@@ -984,7 +1064,10 @@ function boot() {
       const il = Math.hypot(ix, iz) || 1;
       const spot = { x: opened.x + (ix / il) * 1.45, z: opened.z + (iz / il) * 1.45 };
       loot.spawnGold(spot, opened.loot.gold, { spread: 2.1, delay: 0.2 });
-      if (opened.loot.gear) loot.spawnGear(spot, null, { rarity: opened.loot.gear, level: state.level, delay: 0.45 });
+      if (opened.loot.gear) {
+        const dropped = loot.spawnGear(spot, null, { rarity: opened.loot.gear, level: state.level, delay: 0.45 });
+        if (dropped) fxCall('gearPuff', spot, rarityMeta(dropped.rarity).glow);
+      }
       fx.burst({ x: opened.x, z: opened.z }, FLOOR_COLORS.gold, 18, { y: 1.0, speed: 2.5, up: 3.6, life: 0.7, gravity: 8, size: 0.85, spread: 0.5 });
       addShake(0.16);
       ui.toast('Chest opened!', { color: '#f2bf5b' });
@@ -1034,6 +1117,7 @@ function boot() {
     if (shake > 0) shake = Math.max(0, shake - dt * (1.8 + shake * 3));
     fx.update(dt);
     updateSlash(dt);
+    fxCall('update', dt, camera, renderer);
     renderer.render(scene, camera);
 
     if (firstFrame) {
@@ -1067,7 +1151,13 @@ function boot() {
     enterRoom: (n) => { enterRoom(n, { silentBanner: false }); },
     grantXp: (amount) => {
       const gained = player.gainXp(state, amount);
-      if (gained > 0) { ui.showLevelUp(state.level); ui.updateHud(state, player); }
+      if (gained > 0) {
+        fxCall('levelUp', { x: player.pos.x, z: player.pos.z });
+        sfx('levelup');
+        addShake(0.2);
+        ui.showLevelUp(state.level);
+        ui.updateHud(state, player);
+      }
       return gained;
     },
     spawnGearNearHero: (rarity = null, slot = null) => {
@@ -1118,8 +1208,25 @@ function bootError(error) {
   }
 }
 
-try {
-  boot();
-} catch (error) {
-  bootError(error);
+async function start() {
+  // Load the optional hit-feel modules, then reuse whatever exposed window.FX / window.Audio.
+  try {
+    const m = await import('./fx.js');
+    FX = (typeof window !== 'undefined' && window.FX) || m.default || m;
+  } catch (error) {
+    FX = (typeof window !== 'undefined' && window.FX && typeof window.FX.hitSparks === 'function') ? window.FX : null;
+  }
+  try {
+    const m = await import('./audio.js');
+    Audio = (typeof window !== 'undefined' && window.Audio && typeof window.Audio.play === 'function' && window.Audio) || m.default || m;
+  } catch (error) {
+    Audio = (typeof window !== 'undefined' && window.Audio && typeof window.Audio.play === 'function') ? window.Audio : null;
+  }
+  try {
+    boot();
+  } catch (error) {
+    bootError(error);
+  }
 }
+
+start();
