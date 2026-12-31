@@ -1,0 +1,37 @@
+name: Vendor three r160 addons
+on:
+  push:
+    paths:
+      - '.github/workflows/vendor-three-addons.yml'
+permissions:
+  contents: write
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch, minify and commit
+        run: |
+          set -e
+          mkdir -p js/vendor/loaders js/vendor/utils /tmp/addons
+          BASE="https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/jsm"
+          curl -fsSL "$BASE/loaders/GLTFLoader.js" -o /tmp/addons/GLTFLoader.js
+          curl -fsSL "$BASE/utils/BufferGeometryUtils.js" -o /tmp/addons/BufferGeometryUtils.js
+          curl -fsSL "$BASE/utils/SkeletonUtils.js" -o /tmp/addons/SkeletonUtils.js
+          for n in GLTFLoader BufferGeometryUtils SkeletonUtils; do
+            npx --yes esbuild@0.28.2 "/tmp/addons/$n.js" --minify --format=esm --target=es2020 --outfile="/tmp/addons/$n.min.js"
+          done
+          banner() { printf '/**\n * @license Three.js r160 addon: %s\n * Copyright 2010-2023 Three.js Authors, SPDX-License-Identifier: MIT\n * Source: https://github.com/mrdoob/three.js/blob/r160/examples/jsm/%s\n * Minified with esbuild. Bare imports use the page import map.\n */\n' "$1" "$2"; }
+          banner GLTFLoader loaders/GLTFLoader.js > js/vendor/loaders/GLTFLoader.js
+          cat /tmp/addons/GLTFLoader.min.js >> js/vendor/loaders/GLTFLoader.js
+          banner BufferGeometryUtils utils/BufferGeometryUtils.js > js/vendor/utils/BufferGeometryUtils.js
+          cat /tmp/addons/BufferGeometryUtils.min.js >> js/vendor/utils/BufferGeometryUtils.js
+          banner SkeletonUtils utils/SkeletonUtils.js > js/vendor/utils/SkeletonUtils.js
+          cat /tmp/addons/SkeletonUtils.min.js >> js/vendor/utils/SkeletonUtils.js
+          ls -l js/vendor/loaders js/vendor/utils
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add js/vendor/loaders js/vendor/utils
+          if git diff --cached --quiet; then echo "no change"; else git commit -m "Vendor minified three r160 GLTFLoader, BufferGeometryUtils and SkeletonUtils"; fi
+          git pull --rebase origin main || true
+          git push
