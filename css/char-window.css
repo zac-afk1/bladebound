@@ -65,7 +65,7 @@
   pointer-events: none;
   filter: drop-shadow(0 0 5px rgba(242, 191, 91, 0.3));
 }
-#char-window .cw-frame::before { left: 6px; top: 6px; border-right: 0; border-bottom: 0; border-bottom: 0; border-top-left-radius: 10px; }
+#char-window .cw-frame::before { left: 6px; top: 6px; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; }
 #char-window .cw-frame::after { right: 6px; bottom: 6px; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
 #char-window .cw-frame *,
 #char-window .cw-frame *::before,
