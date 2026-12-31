@@ -6,8 +6,9 @@ import * as world from './world.js';
 import * as save from './save.js';
 import { Player, HERO_RADIUS, xpNeeded } from './player.js';
 import { EnemyManager } from './enemies.js';
-import { LootManager, generateGear, gearStatLabel, rarityMeta } from './loot.js';
+import { LootManager, generateGear, gearStatLabel, rarityMeta, compareGear, gearScore } from './loot.js';
 import { UI } from './ui.js';
+import { Shell } from './shell.js';
 
 const SPACE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const FLOOR_COLORS = { crate: 0x9a6a3d, barrel: 0x7d5636, spark: 0xfff0c8, gold: 0xffd35a, dust: 0xcbb99b };
@@ -116,6 +117,7 @@ class Fx {
 function boot() {
   const canvas = document.getElementById('game-canvas');
   const ui = new UI();
+  const shell = new Shell({ ui });
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -179,11 +181,66 @@ function boot() {
   let shake = 0;
   let firstFrame = true;
   let last = performance.now();
+  let settings = save.readSettings();
+  let activeSlot = save.getActiveSlot();
+  const wideQuery = window.matchMedia('(min-width: 1100px) and (pointer: fine)');
 
   ctxFindAim.lastTarget = null;
 
+  // ------------------------------------------------------------ settings + shell wiring
+  shell.applySettings(settings);
+  // Optional bridge to js/fx.js and js/audio.js (window.__bladeboundFX), when those modules are loaded.
+  function pushSettingsToFx() {
+    try {
+      const fx = window.__bladeboundFX;
+      if (!fx) return;
+      if (typeof fx.setShakeEnabled === 'function') fx.setShakeEnabled(settings.shake);
+      if (typeof fx.writeFxSettings === 'function') fx.writeFxSettings({ shake: settings.shake, muted: settings.mute });
+    } catch (error) { /* the FX module is optional */ }
+  }
+  pushSettingsToFx();
+  window.addEventListener('bladebound:fxchange', (event) => {
+    const detail = event && event.detail;
+    if (!detail || typeof detail !== 'object') return;
+    const next = save.sanitizeSettings({ mute: detail.muted === true, shake: detail.shake !== false });
+    if (next.mute === settings.mute && next.shake === settings.shake) return;
+    settings = next;
+    save.writeSettings(settings);
+    shell.applySettings(settings);
+    if (!settings.shake) shake = 0;
+  });
+  shell.onSettingsChange = (next) => {
+    settings = save.sanitizeSettings(next);
+    save.writeSettings(settings);
+    if (!settings.shake) shake = 0;
+    pushSettingsToFx();
+    document.dispatchEvent(new CustomEvent('bladebound:settings', { detail: { ...settings } }));
+  };
+  shell.onLoadSlot = (index) => {
+    const loaded = save.readSlot(index);
+    if (!loaded) { shell.refreshSlots(); return; }
+    activeSlot = index;
+    state = loaded;
+    beginRun(false, index);
+  };
+  shell.onNewInSlot = (index) => {
+    const existing = save.readSlot(index);
+    if (existing) {
+      ui.showConfirm({
+        title: `Overwrite Slot ${index + 1}?`,
+        text: `Slot ${index + 1} holds Level ${existing.level} · ${existing.gold} gold. A new run replaces it. There is no undo.`,
+        confirmLabel: 'New Game',
+        tone: 'danger',
+        onConfirm: () => { beginRun(true, index); },
+      });
+    } else {
+      beginRun(true, index);
+    }
+  };
+
   // ------------------------------------------------------------ camera
   const CAM_DIR = new THREE.Vector3(0, 1.0, 0.76).normalize();
+  const PANEL_SPACE = 236; // px reserved for the desktop side panel
   const camPos = new THREE.Vector3();
   const camLook = new THREE.Vector3();
   const _target = new THREE.Vector3();
@@ -200,6 +257,12 @@ function boot() {
       lookY = portrait ? 1.85 : 1.35;
     } else {
       dist = portrait ? 28 : (aspect < 1.3 ? 22.5 : 19.5);
+    }
+    if (mode !== 'title' && wideQuery.matches) {
+      // Desktop side panel: a slightly wider view, with the hero centred in the open playfield.
+      dist += 0.4;
+      const pxPerWorld = (viewH * 0.5) / (dist * Math.tan((camera.fov * Math.PI) / 360));
+      shift -= (PANEL_SPACE * 0.5) / pxPerWorld;
     }
     _target.set(player.pos.x - shift, lookY, player.pos.z);
     if (mode === 'title') {
@@ -228,6 +291,7 @@ function boot() {
   }
 
   function addShake(amount) {
+    if (!settings.shake) return;
     shake = Math.max(shake, amount);
   }
 
@@ -306,6 +370,7 @@ function boot() {
     const pos = { x: enemy.pos.x, z: enemy.pos.z };
     const cy = enemyCenter(enemy);
     const boss = !!def.boss;
+    state.run.kills += 1;
 
     fx.burst(pos, def.burst, boss ? 46 : 20, {
       y: cy, speed: boss ? 5.2 : 3.9, up: boss ? 5.6 : 3.9,
@@ -387,19 +452,40 @@ function boot() {
   // ------------------------------------------------------------ loot rules
   loot.onGold = (value, drop) => {
     state.gold += value;
+    state.run.goldFound += value;
     fx.burst({ x: drop.root.position.x, z: drop.root.position.z }, FLOOR_COLORS.gold, 4, { y: 0.45, speed: 1.1, up: 1.6, life: 0.34, gravity: 4, size: 0.45, spread: 0.25 });
     markDirty();
   };
 
   loot.onGear = (gear, drop) => acceptGear(gear, drop);
 
-  function gearIcon(slot) { return slot === 'weapon' ? 'sword' : 'shield'; }
+  function gearIcon(slot) {
+    if (slot === 'weapon') return 'sword';
+    if (slot === 'armour') return 'armour';
+    if (slot === 'helm') return 'shield';
+    return 'spark';
+  }
+
+  function noteBestItem(gear) {
+    const run = state.run;
+    if (!run || !gear) return;
+    const prev = run.bestItem;
+    const better = !prev || gearScore(gear) > (Number.isFinite(prev.score) ? prev.score : gearScore(prev));
+    if (better) {
+      run.bestItem = {
+        id: gear.id, name: gear.name, rarity: gear.rarity, slot: gear.slot, value: gear.value, stat: gear.stat,
+        stats: Array.isArray(gear.stats) ? gear.stats.map((s) => ({ key: s.key, value: s.value })) : undefined,
+        score: Math.round(gearScore(gear) * 100) / 100,
+      };
+    }
+  }
 
   /** A better item equips at once; anything else goes in the bag (max 8). */
   function acceptGear(gear, drop) {
+    noteBestItem(gear);
     const meta = rarityMeta(gear.rarity);
     const current = state.equipped[gear.slot];
-    if (!current || gear.value > current.value) {
+    if (!current || compareGear(gear, current) > 0) {
       state.equipped[gear.slot] = gear;
       player.recalcStats(true);
       if (current) {
@@ -460,7 +546,7 @@ function boot() {
       state.position.x = player.pos.x;
       state.position.z = player.pos.z;
     }
-    save.writeSave(state);
+    save.writeSave(state, activeSlot);
     saveDirty = false;
     saveTimer = 4;
   }
@@ -489,12 +575,18 @@ function boot() {
     saveNow();
   }
 
-  function beginRun(isNew) {
+  function beginRun(isNew, slotIndex) {
+    if (typeof slotIndex === 'number' && slotIndex >= 0 && slotIndex < save.SLOT_COUNT) activeSlot = Math.floor(slotIndex);
     if (isNew) {
-      save.clearSave();
+      if (activeSlot < 0 || activeSlot >= save.SLOT_COUNT) activeSlot = Math.max(0, save.firstEmptySlot());
       state = save.newState();
+    } else if (activeSlot < 0) {
+      activeSlot = Math.max(0, save.mostRecentSlot());
     }
     hasRunStarted = true;
+    // The v2 save keeps all four worn slots, so the loot bag's localStorage mirror is not needed.
+    // Clear it when a run starts from a slot so a stale helm/ring from another slot is never read.
+    try { localStorage.removeItem('bladebound.inv.v1'); } catch (error) { /* storage blocked */ }
     world.syncOpenedChests(state.flags.openedChests || []);
     const def = world.ROOMS[state.room] || world.ROOMS[0];
     if (!world.isWalkable(state.position.x, state.position.z, HERO_RADIUS)) {
@@ -503,6 +595,7 @@ function boot() {
     victoryTimer = -1;
     saveDirty = false;
     ui.hideAllModals();
+    shell.closeSheets();
     ui.hideTitle();
     ui.showHud(true);
     ui.showDeath(false);
@@ -519,6 +612,7 @@ function boot() {
     ui.setDodgeReady(true);
     updateCamera(0.016, true);
     saveNow();
+    shell.tick(state);
   }
 
   function showTitle() {
@@ -531,6 +625,8 @@ function boot() {
     fx.clear();
     slashGroup.visible = false;
     resetInput();
+    shell.closeSheets();
+    activeSlot = save.getActiveSlot();
     const def = world.loadRoom(0);
     // For the title diorama the knight stands mid-room so torches and banners frame him.
     player.resetForRun(state, def.spawn.x, 1.4, Math.PI);
@@ -538,6 +634,7 @@ function boot() {
     ui.updateBoss(null);
     ui.showHud(false);
     ui.showTitle(save.readSave());
+    shell.refreshTitle();
     updateCamera(0.016, true);
   }
 
@@ -547,6 +644,7 @@ function boot() {
     resetInput();
     saveNow();
     ui.showPause(true, `Level ${state.level} · ${state.gold} gold · Room ${world.ROOMS[state.room].numeral}`);
+    shell.showRunStats('pause', state);
   }
 
   function closePause() {
@@ -586,6 +684,7 @@ function boot() {
     ui.updateHud(state, player);
     ui.updateBoss(enemies.getBoss());
     ui.showDeath(true, `Level ${state.level} · ${state.gold} gold · ${state.bag.length} in your satchel`);
+    shell.showRunStats('death', state);
   }
 
   function respawnAtGate() {
@@ -616,32 +715,42 @@ function boot() {
     resetInput();
     saveNow();
     ui.showVictory(true, `Level ${state.level} · ${state.gold} gold · ${state.bag.length} in your satchel`);
+    shell.showRunStats('victory', state);
   }
 
   function requestNewRun() {
-    if (save.hasSave() || hasRunStarted) {
+    let slot = save.firstEmptySlot();
+    if (slot < 0) slot = save.oldestSlot();
+    if (slot < 0) slot = 0;
+    const existing = save.readSlot(slot);
+    if (existing || hasRunStarted) {
       ui.showConfirm({
-        title: 'Begin a new run?',
-        text: 'Your saved run will be replaced. You start again at the Ashen Gate with nothing but a sword.',
+        title: existing ? `Begin a new run in Slot ${slot + 1}?` : 'Begin a new run?',
+        text: existing
+          ? `Slot ${slot + 1} holds Level ${existing.level} · ${existing.gold} gold. A new run replaces it. You start again at the Ashen Gate with nothing but a sword.`
+          : 'Your current run will be replaced. You start again at the Ashen Gate with nothing but a sword.',
         confirmLabel: 'New Game',
         tone: 'primary',
-        onConfirm: () => { beginRun(true); },
+        onConfirm: () => { beginRun(true, slot); },
       });
     } else {
-      beginRun(true);
+      beginRun(true, slot);
     }
   }
 
   // ------------------------------------------------------------ UI button wiring
   ui.buttons.newGame.addEventListener('click', () => requestNewRun());
   ui.buttons.continueGame.addEventListener('click', () => {
-    const loaded = save.readSave();
+    const index = save.mostRecentSlot();
+    const loaded = index >= 0 ? save.readSlot(index) : null;
     if (!loaded) {
       ui.showTitle(null);
+      shell.refreshTitle();
       return;
     }
+    activeSlot = index;
     state = loaded;
-    beginRun(false);
+    beginRun(false, index);
   });
   ui.buttons.resume.addEventListener('click', closePause);
   ui.buttons.startOver.addEventListener('click', () => {
@@ -693,7 +802,7 @@ function boot() {
       return;
     }
     if (code === 'KeyB') {
-      if (ui.isConfirmOpen()) return;
+      if (ui.isConfirmOpen() || shell.anyOpen()) return;
       e.preventDefault();
       if (mode === 'playing') openBag();
       else if (mode === 'bag') closeBag();
@@ -702,6 +811,7 @@ function boot() {
     if (code === 'Escape' || code === 'KeyP') {
       e.preventDefault();
       if (ui.isConfirmOpen()) { ui.cancelConfirm(); return; }
+      if (shell.handleEscape()) return;
       if (mode === 'playing') openPause();
       else if (mode === 'paused') closePause();
       else if (mode === 'bag') closeBag();
@@ -841,6 +951,7 @@ function boot() {
   const idleInput = { moveX: 0, moveY: 0, attack: false, dodge: false };
 
   function updatePlaying(dt) {
+    state.run.time += dt;
     updateInputAxes();
     player.update(dt, input, state, playerCtx);
     input.attack = false;
@@ -909,6 +1020,7 @@ function boot() {
         ui.updateHud(state, player);
         ui.updateBoss(enemies.getBoss());
         ui.setDodgeReady(player.rolling || player.dodgeCooldown <= 0);
+        shell.tick(state);
       }
     }
     if (mode === 'dead') {
@@ -942,10 +1054,16 @@ function boot() {
     get player() { return player; },
     get enemies() { return enemies; },
     get loot() { return loot; },
-    world, save, ui, models,
+    get settings() { return settings; },
+    get activeSlot() { return activeSlot; },
+    world, save, ui, shell, models,
     xpNeeded,
+    // js/class-ui.js calls this after its picker. Reuse the active slot so Start Over cannot spill into another slot.
     startNew: () => beginRun(true),
-    continueRun: () => { const loaded = save.readSave(); if (loaded) { state = loaded; beginRun(false); } },
+    continueRun: () => { const i = save.mostRecentSlot(); const loaded = i >= 0 ? save.readSlot(i) : null; if (loaded) { activeSlot = i; state = loaded; beginRun(false, i); } },
+    slots: () => save.listSlots(),
+    loadSlot: (i) => { const loaded = save.readSlot(i); if (!loaded) return false; activeSlot = i; state = loaded; beginRun(false, i); return true; },
+    setSetting: (key, value) => shell.setSetting(key, value),
     enterRoom: (n) => { enterRoom(n, { silentBanner: false }); },
     grantXp: (amount) => {
       const gained = player.gainXp(state, amount);
@@ -953,8 +1071,7 @@ function boot() {
       return gained;
     },
     spawnGearNearHero: (rarity = null, slot = null) => {
-      const g = generateGear(state.level, rarity);
-      if (slot) { g.slot = slot; g.stat = slot === 'weapon' ? 'attack' : 'vitality'; }
+      const g = generateGear(state.level, rarity, Math.random, slot || null);
       loot.spawnGear({ x: player.pos.x + 0.7, z: player.pos.z - 0.4 }, g, { delay: 0 });
       return g;
     },
