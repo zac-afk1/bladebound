@@ -5,7 +5,8 @@ import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
 import * as world from './world.js';
 import { CLASSES, DEFAULT_CLASS, classStats, resolveClassId } from './classes.js';
-import { makeClassModel } from './models-classes.js';
+import { makeClassModel, onHeroReady } from './models-classes.js';
+import { animateHero, preloadHeroAssets } from './hero-real.js';
 import './class-ui.js';
 
 export const HERO_RADIUS = 0.5;
@@ -51,7 +52,18 @@ export class Player {
     this.refs = null;
     this.classId = DEFAULT_CLASS;
     this.cls = CLASSES[DEFAULT_CLASS];
+    this._animInfo = { classId: DEFAULT_CLASS, dead: false, rolling: false, attack: null, casting: false, castDur: 0.3, hitT: 0, moving: false, moveMag: 0, speedNow: 0, classSpeed: this.cls.speed, calm: false };
+    this.hitT = 0;
+    this.calm = false;
+    this._moveMag = 0;
     this._buildModel();
+    preloadHeroAssets();
+    // When the real hero finishes loading, swap it in without touching the run state.
+    onHeroReady(() => {
+      if (this.refs && this.refs.real) return;
+      if (!this.model || !this.model.parent) return;
+      this._rebuildWithReal();
+    });
 
     this.pos = new THREE.Vector3(0, 0, 5.2);
     this.vel = { x: 0, z: 0 };
@@ -100,11 +112,25 @@ export class Player {
   }
 
   _buildModel() {
-    if (this.model) this.scene.remove(this.model);
+    if (this.model) {
+      this.scene.remove(this.model);
+      if (this.refs && this.refs.real && typeof this.refs.dispose === 'function') this.refs.dispose();
+    }
     const model = makeClassModel(this.classId);
     this.model = model;
     this.refs = model.userData;
     this.scene.add(model);
+  }
+
+  /** Swap the code-built hero for the real model mid-run, keeping position, facing and flash. */
+  _rebuildWithReal() {
+    const vis = this.model ? this.model.visible : true;
+    this._buildModel();
+    if (!this.refs.real) return;
+    this.model.position.set(this.pos.x, 0, this.pos.z);
+    this.model.rotation.set(0, this.facing, 0);
+    this.model.visible = vis;
+    if (this.flashOn) models.setFlash(this.model, true, 0xff6060);
   }
 
   /** Swap the hero model. Same class keeps the current model. */
@@ -189,6 +215,9 @@ export class Player {
     this.skillCooldownMax = 0;
     this.skillRequested = false;
     this.castT = 0;
+    this.hitT = 0;
+    this.calm = false;
+    this._moveMag = 0;
     this._clearSkillFx();
     if (this.flashOn) { models.setFlash(this.model, false); this.flashOn = false; }
     this.model.visible = true;
@@ -220,6 +249,9 @@ export class Player {
     this.skillCooldownMax = 0;
     this.skillRequested = false;
     this.castT = 0;
+    this.hitT = 0;
+    this.calm = false;
+    this._moveMag = 0;
     this._clearSkillFx();
     if (this.flashOn) { models.setFlash(this.model, false); this.flashOn = false; }
     this.model.visible = true;
@@ -286,6 +318,7 @@ export class Player {
     this.hp = Math.max(0, this.hp - dmg);
     this.invuln = 0.55;
     this.flash = 0.14;
+    this.hitT = 0.3;
     this.flashOn = true;
     models.setFlash(this.model, true, 0xff6060);
     const dx = this.pos.x - fromX, dz = this.pos.z - fromZ;
@@ -296,6 +329,7 @@ export class Player {
       this.dead = true;
       this.attack = null;
       this.rolling = false;
+      this.hitT = 0;
       this.castT = 0;
       this._clearSkillFx();
       this.refs.rollPivot.rotation.x = 0;
@@ -482,6 +516,7 @@ export class Player {
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
     if (this.skillCooldown > 0) this.skillCooldown = Math.max(0, this.skillCooldown - dt);
     if (this.castT > 0) this.castT = Math.max(0, this.castT - dt);
+    if (this.hitT > 0) this.hitT = Math.max(0, this.hitT - dt);
     if (this.flash > 0) {
       this.flash -= dt;
       if (this.flash <= 0 && this.flashOn) {
@@ -496,7 +531,9 @@ export class Player {
     this._updateSkillFx(dt, ctx);
     if (this.dead) {
       this._syncModel();
-      this.model.rotation.z = Math.min(1.25, this.model.rotation.z + dt * 4.5);
+      this._moveMag = 0;
+      // The code hero tips over by hand; the real model plays its Death clip.
+      if (!this.refs.real) this.model.rotation.z = Math.min(1.25, this.model.rotation.z + dt * 4.5);
       this._animate(dt, false);
       return;
     }
@@ -513,6 +550,7 @@ export class Player {
     const mag = Math.hypot(mx, my);
     if (mag > 1) { mx /= mag; my /= mag; }
     const moveMag = Math.min(1, mag);
+    this._moveMag = moveMag;
 
     // Dodge roll: short, fast, invulnerable at the start, cancels an attack.
     if (input.dodge && !this.rolling && this.dodgeCooldown <= 0) {
@@ -630,6 +668,23 @@ export class Player {
   _animate(dt, moving) {
     this.animTime += dt;
     const r = this.refs;
+    if (r.real) {
+      const info = this._animInfo;
+      info.classId = this.classId;
+      info.dead = this.dead;
+      info.rolling = this.rolling;
+      info.attack = this.attack;
+      info.casting = this.castT > 0 && !!this.cls.castPose;
+      info.castDur = this.castDur;
+      info.hitT = this.hitT;
+      info.moving = moving;
+      info.moveMag = this._moveMag;
+      info.speedNow = this.speedNow;
+      info.classSpeed = this.cls.speed;
+      info.calm = this.calm;
+      animateHero(this.model, dt, info);
+      return;
+    }
     this._resetModelPose();
     const t = this.animTime;
 
