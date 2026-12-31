@@ -15,9 +15,11 @@
 //   ctx.hitEnemy(enemy, amount, { dirX, dirZ, knockback, heavy })
 //                                                          damage one enemy with normal feedback; falls back to enemy.takeDamage
 //   ctx.knockEnemy(enemy, dirX, dirZ, knockback)           push one enemy with no damage; falls back to enemy.knockX/knockZ
-//   ctx.movePlayer(dx, dz) -> moved (false = blocked)      Shadow Dash step; falls back to world.moveCircle
-
-import * as world from './world.js';
+//   ctx.movePlayer(dx, dz) -> moved (false = blocked)      Shadow Dash step, clamped to walls (wiring: wrap world.moveCircle)
+//   ctx.world.moveCircle(pos, dx, dz, radius) -> moved     optional fallback for the Shadow Dash step
+//   ctx.isWalkable(x, z, radius) -> true/false              optional fallback: the dash stops short of blocked spots
+//                                                          With none of these, Shadow Dash still moves 6 units and does NOT stop at walls.
+// This file has no imports and no side effects on load.
 
 // ---------------------------------------------------------------- wiring contract
 
@@ -45,6 +47,12 @@ export const BUFF_FIELDS = {
     shape: 'number, 0.5 (half speed)',
     meaning: 'Speed multiplier used while enemy.slowUntil is in the future.',
     wiring: 'Same place as enemy.slowUntil.',
+  },
+  'ctx.movePlayer': {
+    writtenBy: 'rogue-shadow (read, not written)',
+    shape: '(dx, dz) => moved (true when the hero moved, false when blocked)',
+    meaning: 'Optional helper on the cast ctx. Shadow Dash takes 12 steps of 0.5 units (6 units total) and calls this for each step. Return false to stop the dash at a wall. When it is missing, Shadow Dash tries ctx.world.moveCircle, then ctx.isWalkable, and with none of them it does not clamp to walls.',
+    wiring: 'js/main.js playerCtx: add movePlayer: (dx, dz) => world.moveCircle(player.pos, dx, dz, HERO_RADIUS). Also add getEnemies: () => enemies.enemies, hitEnemy and knockEnemy (see the header comment).',
   },
 };
 
@@ -204,7 +212,7 @@ function shove(ctx, enemy, dirX, dirZ, knockback) {
   return done;
 }
 
-/** Move the hero one dash step, clamped to the dungeon. Returns true when it moved. */
+/** Move the hero one dash step, clamped when a ctx helper exists. Returns true when it moved. */
 function stepPlayer(player, ctx, dx, dz) {
   if (ctx && typeof ctx.movePlayer === 'function') {
     try { return ctx.movePlayer(dx, dz) !== false; } catch (error) { /* fall through */ }
@@ -212,7 +220,19 @@ function stepPlayer(player, ctx, dx, dz) {
   if (ctx && ctx.world && typeof ctx.world.moveCircle === 'function') {
     try { return !!ctx.world.moveCircle(player.pos, dx, dz, HERO_RADIUS); } catch (error) { /* fall through */ }
   }
-  try { return !!world.moveCircle(player.pos, dx, dz, HERO_RADIUS); } catch (error) { player.pos.x += dx; player.pos.z += dz; return true; }
+  if (ctx && typeof ctx.isWalkable === 'function') {
+    try {
+      const nx = player.pos.x + dx, nz = player.pos.z + dz;
+      const okX = !!ctx.isWalkable(nx, player.pos.z, HERO_RADIUS);
+      const okZ = !!ctx.isWalkable(player.pos.x, nz, HERO_RADIUS);
+      if (okX) player.pos.x = nx;
+      if (okZ) player.pos.z = nz;
+      return okX || okZ;
+    } catch (error) { /* fall through */ }
+  }
+  player.pos.x += dx;
+  player.pos.z += dz;
+  return true;
 }
 
 /** Draw a lightning path as a line of small rings. */
