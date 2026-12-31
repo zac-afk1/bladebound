@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bladebound — Gear model test bench</title>
+  <link rel="icon" href="data:,">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #080b14; color: #eef1f7; font-family: "Avenir Next", "Segoe UI", Arial, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+    #test-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+    #bar {
+      position: fixed; top: 8px; left: 8px; right: 8px; z-index: 5;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+      padding: 7px 9px; border-radius: 12px; background: rgba(10, 14, 24, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+    }
+    #bar h1 { margin: 0 auto 0 0; font-size: 12px; letter-spacing: 0.06em; color: #ffe3a3; }
+    #bar button {
+      min-height: 28px; padding: 4px 9px; border-radius: 8px; font: inherit; font-size: 11px; font-weight: 700;
+      color: #eef1f7; background: rgba(31, 39, 58, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); cursor: pointer; touch-action: manipulation;
+    }
+    #bar button.is-on { color: #1a1408; background: #f2bf5b; border-color: #f2bf5b; }
+    #labels { position: fixed; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+    .lbl { position: absolute; width: 0; height: 0; }
+    .lbl .in {
+      position: absolute; left: 0; top: 0; transform: translate(-50%, 0); width: var(--w, 96px);
+      text-align: center; line-height: 1.18; font-size: 10.5px; text-shadow: 0 1px 2px #000, 0 0 4px #000;
+    }
+    .lbl .nm { display: block; color: #e9edf4; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lbl .mt { display: block; color: #9aa3b5; font: 600 9px/1.25 ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lbl.tex .nm { color: #ffe3a3; }
+    .lbl.bad .nm { color: #ff8a8a; }
+    .lbl.bad .mt { color: #ff8a8a; }
+    #stats {
+      position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 6; padding: 6px 10px; border-radius: 10px;
+      background: rgba(8, 11, 20, 0.88); border: 1px solid rgba(255, 255, 255, 0.09);
+      font: 600 10.5px/1.45 ui-monospace, Menlo, Consolas, monospace; color: #bfe3ff;
+    }
+    #stats b { color: #ffe3a3; }
+    @media (max-width: 520px) {
+      #bar { padding: 6px 7px; gap: 5px; }
+      #bar h1 { flex-basis: 100%; font-size: 11px; }
+      #bar button { flex: 1 1 auto; padding: 4px 6px; font-size: 10.5px; }
+      .lbl .in { font-size: 8.5px; }
+      .lbl .mt { font-size: 7.5px; }
+      #stats { font-size: 9.5px; }
+    }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "./js/vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="test-canvas" aria-label="Bladebound gear model test scene"></canvas>
+
+  <div id="bar">
+    <h1>BLADEBOUND · GEAR MODELS</h1>
+    <button type="button" data-group="all" class="is-on">All</button>
+    <button type="button" data-group="kaykit">KayKit (textured)</button>
+    <button type="button" data-group="quaternius">Quaternius (colours)</button>
+  </div>
+
+  <div id="labels" aria-hidden="true"></div>
+  <div id="stats">booting…</div>
+
+  <script type="module">
+    // Import map sends the bare "three" specifier to the vendored Three.js r160 module.
+    // GLTFLoader and BufferGeometryUtils are vendored unmodified from three r160.1 in js/gear-vendor/.
+    import * as THREE from 'three';
+    import { GLTFLoader } from './js/gear-vendor/loaders/GLTFLoader.js';
+
+    // assets/gear/manifest.json lists [path, file bytes, has image texture, triangles] for every model
+    // in assets/gear/. The workflow generates it from the files on disk; the page measures triangles again itself.
+    const MANIFEST = await (await fetch('./assets/gear/manifest.json')).json();
+    const GROUPS = {
+      'kaykit-fantasy-weapons': 'kaykit', 'kaykit-dungeon': 'kaykit', 'kaykit-adventurers': 'kaykit',
+      'quaternius-rpg': 'quaternius', 'quaternius-weapons': 'quaternius',
+    };
+
+    const canvas = document.getElementById('test-canvas');
+    const labelsEl = document.getElementById('labels');
+    const statsEl = document.getElementById('stats');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x080b14);
+    scene.fog = new THREE.Fog(0x080b14, 55, 130);
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 400);
+
+    scene.add(new THREE.HemisphereLight(0xa6c4ff, 0x2c1b26, 1.7));
+    const key = new THREE.DirectionalLight(0xffe0b8, 2.4);
+    key.position.set(-5, 9, 12);
+    scene.add(key);
+    const fill = new THREE.DirectionalLight(0x9fb6ff, 0.9);
+    fill.position.set(6, -3, 10);
+    scene.add(fill);
+
+    const backdrop = new THREE.Group();
+    scene.add(backdrop);
+    let gridMesh = null;
+
+    const loader = new GLTFLoader();
+    const CELL = 1.6;
+    const entries = [];        // { def, group, root, label, inEl, ok, tris, mainBytes, error }
+    let filter = 'all';
+    let visible = [];
+    let cols = 6, rows = 1, gridW = 0, gridH = 0;
+    let layoutDirty = true;
+    let loadedCount = 0, failedCount = 0, measuredBytes = 0, measuredTris = 0;
+    const t0 = performance.now();
+
+    function shortName(path) {
+      return path.split('/').pop().replace(/\.(glb|gltf)$/i, '');
+    }
+    function fmtKB(bytes) { return bytes >= 1048576 ? (bytes / 1048576).toFixed(2) + ' MB' : Math.round(bytes / 1024) + ' KB'; }
+
+    function makeLabel(e) {
+      const wrap = document.createElement('div');
+      wrap.className = 'lbl' + (e.def.textured ? ' tex' : '');
+      const inner = document.createElement('div');
+      inner.className = 'in';
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = shortName(e.def.path);
+      const mt = document.createElement('span'); mt.className = 'mt'; mt.textContent = 'loading…';
+      inner.append(nm, mt);
+      wrap.append(inner);
+      labelsEl.append(wrap);
+      e.label = wrap; e.inEl = inner; e.nmEl = nm; e.mtEl = mt;
+      e.fullName = shortName(e.def.path);
+    }
+
+    function fitModel(sceneRoot) {
+      const box = new THREE.Box3().setFromObject(sceneRoot);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const s = (CELL * 0.66) / maxDim;
+      sceneRoot.position.set(-center.x * s, -center.y * s, -center.z * s);
+      const pivot = new THREE.Group();
+      pivot.add(sceneRoot);
+      pivot.scale.setScalar(s);
+      return pivot;
+    }
+
+    // Load every model once; the fetched bytes are parsed by GLTFLoader and the triangle count is measured from the geometry.
+    async function loadOne(e) {
+      try {
+        const res = await fetch(e.def.path);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const buf = await res.arrayBuffer();
+        e.mainBytes = buf.byteLength;
+        const dir = new URL('./', new URL(e.def.path, location.href)).href;
+        const gltf = await loader.parseAsync(buf, dir);
+        const root = fitModel(gltf.scene);
+        let tris = 0;
+        gltf.scene.traverse((o) => {
+          if (o.isMesh && o.geometry) {
+            const g = o.geometry;
+            tris += g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+          }
+        });
+        e.tris = Math.round(tris);
+        e.root = root;
+        e.ok = true;
+        e.mtEl.textContent = e.tris + ' tris · ' + Math.round(e.def.bytes / 1024) + ' KB';
+        e.nmEl.textContent = e.fullName;
+        loadedCount++; measuredBytes += buf.byteLength; measuredTris += e.tris;
+      } catch (err) {
+        failedCount++;
+        e.ok = false;
+        e.error = err && err.message ? err.message : String(err);
+        e.label.classList.add('bad');
+        e.mtEl.textContent = 'FAILED';
+        e.nmEl.textContent = e.fullName;
+        console.error('Gear model failed:', e.def.path, err);
+      }
+      updateStats();
+    }
+
+    function updateStats() {
+      const done = loadedCount + failedCount;
+      const secs = ((performance.now() - t0) / 1000).toFixed(1);
+      const shown = visible.length;
+      const shownTris = visible.reduce((a, e) => a + (e.tris || 0), 0);
+      const shownKB = visible.reduce((a, e) => a + e.def.bytes, 0);
+      statsEl.innerHTML = 'loaded <b>' + loadedCount + '/' + MANIFEST.length + '</b> · failed <b>' + failedCount +
+        '</b> · shown <b>' + shown + '</b> · ' + shownTris + ' tris · ' + fmtKB(shownKB) +
+        ' · all files ' + fmtKB(measuredBytes) + ' · ' + secs + ' s';
+    }
+
+    function rebuildBackdrop() {
+      if (gridMesh) { backdrop.remove(gridMesh); gridMesh.geometry.dispose(); gridMesh.material.dispose(); gridMesh = null; }
+      const g = new THREE.GridHelper(Math.max(gridW, gridH), Math.max(cols, rows), 0x33405f, 0x1c2337);
+      g.rotation.x = Math.PI / 2;
+      g.position.z = -1.4;
+      gridMesh = g;
+      backdrop.add(g);
+    }
+
+    function layout() {
+      const w = window.innerWidth, h = window.innerHeight;
+      renderer.setSize(w, h, false);
+      const aspect = w / h;
+      camera.aspect = aspect;
+      const n = Math.max(1, visible.length);
+      cols = Math.max(2, Math.min(12, Math.round(Math.sqrt(n * aspect))));
+      rows = Math.ceil(n / cols);
+      gridW = cols * CELL; gridH = rows * CELL;
+      const halfH = Math.tan((camera.fov * Math.PI / 180) / 2);
+      const distH = (gridH / 2 + 0.5) / halfH;
+      const distW = (gridW / 2 + 0.4) / (halfH * aspect);
+      const dist = Math.max(distH, distW) * 1.06;
+      camera.position.set(0, 0, dist);
+      camera.lookAt(0, 0, 0);
+      camera.updateProjectionMatrix();
+      rebuildBackdrop();
+
+      for (let i = 0; i < visible.length; i++) {
+        const e = visible[i];
+        const col = i % cols, row = Math.floor(i / cols);
+        const cx = -gridW / 2 + (col + 0.5) * CELL;
+        const cy = gridH / 2 - (row + 0.5) * CELL;
+        if (e.root) e.root.position.set(cx, cy, 0);
+        // project the label anchor (just under the cell) to screen pixels
+        const v = new THREE.Vector3(cx, cy - CELL * 0.40, 0).project(camera);
+        const px = (v.x * 0.5 + 0.5) * w, py = (-v.y * 0.5 + 0.5) * h;
+        e.label.style.transform = 'translate(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px)';
+        const cellPx = (w / cols);
+        e.inEl.style.setProperty('--w', Math.max(40, Math.min(cellPx - 8, 140)).toFixed(0) + 'px');
+      }
+      layoutDirty = false;
+      updateStats();
+    }
+
+    function applyFilter(next) {
+      filter = next;
+      document.querySelectorAll('#bar button').forEach((b) => b.classList.toggle('is-on', b.dataset.group === next));
+      for (const e of entries) if (e.root && e.root.parent) e.root.parent.remove(e.root);
+      visible = entries.filter((e) => filter === 'all' || e.group === filter);
+      for (const e of visible) {
+        if (e.root) scene.add(e.root);
+        else if (!e.label) makeLabel(e);
+        if (e.label) e.label.style.display = '';
+        if (!e.ok && !e.error) { e.root = null; }
+      }
+      // hide labels of filtered-out models
+      for (const e of entries) if (!visible.includes(e) && e.label) e.label.style.display = 'none';
+      // models that finish loading later need to be added to the scene
+      layoutDirty = true;
+    }
+
+    const clock = new THREE.Clock();
+    function tick() {
+      if (layoutDirty) layout();
+      const t = clock.getElapsedTime();
+      for (const e of visible) {
+        if (e.root) e.root.rotation.y = Math.sin(t * 0.7 + (e.phase || (e.phase = Math.random() * 6.28))) * 0.62;
+      }
+      renderer.render(scene, camera);
+      requestAnimationFrame(tick);
+    }
+
+    for (const [path, bytes, textured] of MANIFEST) {
+      const groupFolder = path.split('/')[2];
+      entries.push({ def: { path, bytes, textured }, group: GROUPS[groupFolder] || 'other', root: null, label: null, ok: false, tris: 0 });
+    }
+    // Paint the placeholder labels first so the page shows something while files download.
+    for (const e of entries) makeLabel(e);
+
+    applyFilter('all');
+    window.addEventListener('resize', () => { layoutDirty = true; });
+    document.querySelectorAll('#bar button').forEach((b) => b.addEventListener('click', () => applyFilter(b.dataset.group)));
+
+    // Expose a small hook for checking in a browser console or an automated test.
+    window.__gearBench = {
+      entries,
+      get summary() {
+        return { total: entries.length, loaded: loadedCount, failed: failedCount, tris: measuredTris, bytes: measuredBytes, errors: entries.filter((e) => e.error).map((e) => [e.def.path, e.error]) };
+      },
+    };
+
+    requestAnimationFrame(tick);
+    // Load in small batches so the first models appear fast on a phone.
+    (async () => {
+      const queue = entries.slice();
+      const workers = Array.from({ length: 6 }, async () => {
+        while (queue.length) {
+          const e = queue.shift();
+          await loadOne(e);
+          if (e.root) {
+            if (filter === 'all' || e.group === filter) { scene.add(e.root); e.label.style.display = ''; }
+            layoutDirty = true;
+          }
+        }
+      });
+      await Promise.all(workers);
+      layoutDirty = true;
+      document.body.dataset.gearReady = '1';
+    })();
+  </script>
+</body>
+</html>
