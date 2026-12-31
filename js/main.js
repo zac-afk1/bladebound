@@ -9,6 +9,7 @@ import { EnemyManager } from './enemies.js';
 import { LootManager, generateGear, gearStatLabel, rarityMeta, gearScore } from './loot.js';
 import { UI } from './ui.js';
 import { Shell } from './shell.js';
+import { heroLoadInfo } from './hero-real.js';
 
 // Hit feel modules are optional: load them if they exist, then guard every call so a
 // missing file can never stop the game.
@@ -417,6 +418,7 @@ function boot() {
     if (hits > 0) addShake(swing.heavy ? 0.4 : 0.16);
   }
 
+
   function handleEnemyHit(enemy, damage, heavy, killed) {
     const crit = !!enemyCtx.crit;
     const strong = !!heavy || crit;
@@ -791,6 +793,7 @@ function boot() {
     if (mode !== 'playing') return;
     mode = 'victory';
     victoryTimer = -1;
+    player.calm = true;
     resetInput();
     saveNow();
     ui.showVictory(true, `Level ${state.level} · ${state.gold} gold · ${state.bag.length} in your satchel`);
@@ -848,6 +851,7 @@ function boot() {
   ui.buttons.keepPlaying.addEventListener('click', () => {
     if (mode !== 'victory') return;
     ui.showVictory(false);
+    player.calm = false;
     mode = 'playing';
     resetInput();
     ui.toast('The throne room is yours to loot.', { color: '#f2bf5b', icon: 'crown' });
@@ -1112,6 +1116,9 @@ function boot() {
       enemyCtx.playerDead = true;
       enemies.update(dt, enemyCtx);
       updateCamera(dt, false);
+    } else if (mode === 'victory') {
+      // Keep the hero animating in a calm stance behind the victory card.
+      player.update(dt, idleInput, state, {});
     }
 
     if (shake > 0) shake = Math.max(0, shake - dt * (1.8 + shake * 3));
@@ -1141,6 +1148,7 @@ function boot() {
     get settings() { return settings; },
     get activeSlot() { return activeSlot; },
     world, save, ui, shell, models,
+    heroInfo: heroLoadInfo,
     xpNeeded,
     // js/class-ui.js calls this after its picker. Reuse the active slot so Start Over cannot spill into another slot.
     startNew: () => beginRun(true),
