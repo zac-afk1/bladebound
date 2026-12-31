@@ -187,7 +187,7 @@ jobs:
            ('quaternius-weapons', 'Modular Weapons Pack', 'Quaternius', 'https://quaternius.com/packs/medievalweapons.html', 'https://github.com/trebeljahr/quaternius-showcase/tree/main/public/glb/medieval_weapons_pack', 'Flat material colours, no image texture.'),
            ('kaykit-fantasy-weapons', 'Fantasy Weapons Bits', 'Kay Lousberg (KayKit)', 'https://kaylousberg.itch.io/', 'https://github.com/GeorgeQLe/assets-kaykit-3d-props/tree/main/assets/kaykit/fantasy-weapons-bits-1.0/Assets/gltf', 'Texture atlas weapons_bits_texture.png shared by all files. Keep the mixed-case .bin names that each .gltf refers to.'),
            ('kaykit-dungeon', 'Dungeon Remastered', 'Kay Lousberg (KayKit)', 'https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0', 'https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0/tree/main/addons/kaykit_dungeon_remastered/Assets/gltf', 'Self-contained .glb with the texture embedded.'),
-           ('kaykit-adventurers', 'Adventurers Character Pack', 'Kay Lousberg (KayKit)', 'https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0', 'https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/tree/main/addons/kaykit_character_pack_adventures/Assets/gltf', 'Texture maps knight_texture.png, rogue_texture.png, mage_texture.png and barbarian_texture.png.'),
+           ('kaykit-adventurers', 'Adventurers Character Pack', 'Kay Lousberg (KayKit)', 'https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0', 'https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventurers-1.0/tree/main/addons/kaykit_character_pack_adventures/Assets/gltf', 'Texture maps knight_texture.png, rogue_texture.png, mage_texture.png and barbarian_texture.png.'),
           ]
           MANIFEST = []
           def inspect(p):
@@ -237,7 +237,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add assets/gear js/gear-vendor
-          if ! git diff --cached --quiet; then git commit -m "Add CC0 gear, pickup and treasure models with vendored GLTFLoader"; fi
+          if ! git diff --cached --quiet; then git commit -m "Refresh gear credits and manifest"; fi
           for i in 1 2 3 4 5 6; do
             git pull --rebase --autostash origin main || true
             if git push origin HEAD:main; then echo "pushed on try $i"; exit 0; fi
