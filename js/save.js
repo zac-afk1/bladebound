@@ -54,7 +54,7 @@ export function newState() {
     bag: [],
     room: 0,
     position: { x: 0, z: 5.2 },
-    flags: { bossDefeated: false, openedChests: [] },
+    flags: { bossDefeated: false, openedChests: [], keyHeld: false, wardenDefeated: false, beaconLit: false },
     run: newRun(),
     trees: emptyTrees(),
   };
@@ -118,6 +118,9 @@ export function sanitizeState(raw) {
 
   const flags = raw.flags && typeof raw.flags === 'object' ? raw.flags : {};
   base.flags.bossDefeated = flags.bossDefeated === true;
+  base.flags.keyHeld = flags.keyHeld === true;
+  base.flags.wardenDefeated = flags.wardenDefeated === true;
+  base.flags.beaconLit = flags.beaconLit === true;
   if (Array.isArray(flags.openedChests)) {
     base.flags.openedChests = [...new Set(flags.openedChests
       .map(Number)
