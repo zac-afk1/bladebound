@@ -2,7 +2,7 @@
 // The tile grid is the truth: what you see is drawn from it, collision comes from it.
 // Tile legend: '#' wall, '.' floor, 'S' start, 'E' exit gate, 'B' beacon, 'D' locked door,
 // 'K' key pickup, '1'..'7' enemy groups, 'W' Warden, 'C' chest, 'T' torch, 'P' pillar,
-// '~' chasm (not walkable, drawn as dark water above the floor).
+// 'L' lore tablet (a small stone tablet prop), '~' chasm (not walkable, drawn as dark water above the floor).
 
 import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
@@ -15,7 +15,7 @@ export const ROOMS = [];
 export const CORRIDORS = [];
 
 const FLOOR_PALETTE = [0x2b3749, 0x344357, 0x3d5068, 0x1d2533];
-const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', 'L', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 const SOLID = new Set(['#', 'P']);
 
 let level = LEVEL;
@@ -29,6 +29,7 @@ let propGroup = null;
 let colliders = [];
 let breakables = [];
 let chestStates = [];
+let tabletStates = [];
 let doorState = null;
 let gateState = null;
 let beaconState = null;
@@ -425,6 +426,62 @@ function applyChestVisuals(c) {
   if (ud.lid) ud.lid.rotation.x = (ud.lidSwing ?? -1.95) * eased;
 }
 
+// A small stone tablet with glowing runes. Drawn in code, no new assets.
+function makeTabletProp() {
+  const g = new THREE.Group();
+  const dark = new THREE.MeshLambertMaterial({ color: 0x2c3346 });
+  const stone = new THREE.MeshLambertMaterial({ color: 0x6e7a94, flatShading: true });
+  const glow = new THREE.MeshLambertMaterial({ color: 0xffc46a, emissive: 0xffa430, emissiveIntensity: 0.95 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.22, 0.72), dark);
+  base.position.y = 0.11;
+  base.receiveShadow = true;
+  g.add(base);
+  const step = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.16, 0.56), stone);
+  step.position.y = 0.3;
+  g.add(step);
+  const slab = new THREE.Group();
+  slab.position.set(0, 0.36, 0);
+  slab.rotation.x = -0.14;
+  g.add(slab);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.16, 0.2), stone);
+  body.position.y = 0.62;
+  body.castShadow = true;
+  slab.add(body);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.14, 0.3), dark);
+  top.position.y = 1.24;
+  slab.add(top);
+  const widths = [0.56, 0.44, 0.6, 0.36];
+  for (let i = 0; i < widths.length; i++) {
+    const rune = new THREE.Mesh(new THREE.BoxGeometry(widths[i], 0.06, 0.03), glow);
+    rune.position.set(-0.5 + widths[i] / 2 + 0.06, 1.0 - i * 0.2, 0.115);
+    slab.add(rune);
+  }
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), glow);
+  gem.position.set(0, 1.42, 0.02);
+  slab.add(gem);
+  return g;
+}
+
+function tabletDefs() {
+  return Array.isArray(level.tablets) ? level.tablets : [];
+}
+
+function buildTablets(group) {
+  tabletStates = [];
+  for (const d of tabletDefs()) {
+    const c = Number(d.col), r = Number(d.row);
+    if (!Number.isFinite(c) || !Number.isFinite(r)) continue;
+    const t = tileCenter(c, r);
+    const root = makeTabletProp();
+    root.position.set(t.x, 0, t.z);
+    root.rotation.y = d.rot || 0;
+    group.add(root);
+    // A small collider on the prop itself. The tile around it stays open to walk on.
+    colliders.push(makeCollider(t.x, t.z, 0.42, 'tablet'));
+    tabletStates.push({ id: d.id ? String(d.id) : `tablet-${tabletStates.length + 1}`, x: t.x, z: t.z, c, r });
+  }
+}
+
 function rebuildProps() {
   if (propGroup) scene.remove(propGroup);
   propGroup = new THREE.Group();
@@ -433,6 +490,7 @@ function rebuildProps() {
   colliders = [];
   breakables = [];
   chestStates = [];
+  tabletStates = [];
   doorState = null;
   gateState = null;
   beaconState = null;
@@ -446,6 +504,7 @@ function rebuildProps() {
   buildBeacon(propGroup);
   buildKey(propGroup);
   buildChests(propGroup);
+  buildTablets(propGroup);
   syncVisuals();
   if (doorState) doorState.openT = flags.doorOpen ? 1 : 0;
   if (gateState) gateState.openT = flags.gateOpen ? 1 : 0;
@@ -515,8 +574,21 @@ export function getInfo() {
   return {
     start: { x: start.x, z: start.z },
     exit, key, beacon, door, chest, chests, warden,
+    tablets: tabletStates.map((t) => ({ ...t })),
     dims: { cols, rows, tile: TILE },
   };
+}
+
+/** The lore tablet the hero is standing near, or null. */
+export function tabletNear(pos) {
+  let best = null;
+  let bestD = 2.3 * 2.3;
+  for (const t of tabletStates) {
+    const dx = pos.x - t.x, dz = pos.z - t.z;
+    const d = dx * dx + dz * dz;
+    if (d < bestD) { bestD = d; best = t; }
+  }
+  return best ? { id: best.id, x: best.x, z: best.z, c: best.c, r: best.r } : null;
 }
 
 export function isDoorOpen() { return flags.doorOpen; }
