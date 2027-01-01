@@ -53,6 +53,7 @@ export function newState() {
     equipped: emptyEquipped(),
     bag: [],
     room: 0,
+    map: '',
     position: { x: 0, z: 5.2 },
     flags: { bossDefeated: false, openedChests: [], keyHeld: false, wardenDefeated: false, beaconLit: false },
     run: newRun(),
@@ -95,6 +96,8 @@ export function sanitizeState(raw) {
   base.xp = Math.round(clamp(raw.xp, 0, 99999999, 0));
   base.gold = Math.round(clamp(raw.gold, 0, 99999999, 0));
   base.room = Math.round(clamp(raw.room, 0, MAX_ROOM, 0));
+  // Which planned map the saved position belongs to. Old saves have none: they restart at the map's start tile.
+  base.map = typeof raw.map === 'string' ? raw.map.slice(0, 32) : '';
 
   const pos = raw.position && typeof raw.position === 'object' ? raw.position : {};
   base.position = {
