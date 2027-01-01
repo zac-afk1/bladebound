@@ -479,7 +479,7 @@ export function createCutscene({ scene, camera, hub, world, player, onFinish }) 
     const fo = fade.toFixed(2);
     fadeEl.style.opacity = fo;
     // Hide the caption block while the big title is on screen, so the two never overlap.
-    const cap = Math.max(0, 1 - fade * 1.05) * (1 - (shot === 2 ? titleAlpha(lt) : 0));
+    const cap = Math.max(0, 1 - fade * 1.05) * (1 - Math.min(1, (shot === 2 ? titleAlpha(lt) : 0) * 6));
     captionWrap.style.opacity = cap.toFixed(2);
   }
 
