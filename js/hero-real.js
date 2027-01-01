@@ -314,7 +314,7 @@ function gearRogue(att, hold) {
   }
   if (head) {
     part(head, hoodG(0.192), P.green, 0, 1.875, -0.035);
-    part(head, cylG(0.16, 0.185, 0.28, 8), P.greenDark, 0, 1.80, -0.06).scale.z = 0.8
+    part(head, cylG(0.16, 0.185, 0.28, 8), P.greenDark, 0, 1.80, -0.06).scale.z = 0.8;
     part(head, coneG(0.10, 0.34, 5), P.green, 0, 1.985, -0.25, -1.15, 0, 0);
     part(head, boxG(0.33, 0.065, 0.11), P.leatherDark, 0, 1.745, 0.07);
     part(head, boxG(0.055, 0.13, 0.07), P.leatherDark, -0.112, 1.775, 0.095);
@@ -671,6 +671,17 @@ export function animateHero(root, dt, info) {
         const ts = clamp(dur / (0.36 * 1.1), 1.6, 3.2);
         play(a, root, ROLL_CLIP, { loop: false, ts, fade: 0.06, key: 'roll' });
       }
+    } else if (info.bbClip && performance.now() < info.bbClip.until) {
+      // Active skill clip (player._bbClip): Slash_C, Cast, Heavy, Roll ...
+      const clip = info.bbClip;
+      const key = 'bb:' + clip.name + ':' + clip.started;
+      if (a.key !== key) {
+        const dur = clipDuration(a, clip.name) || 0.5;
+        const ts = clamp(dur / Math.max(0.12, clip.dur || 0.4), 0.7, 2.4);
+        if (!play(a, root, clip.name, { loop: false, ts, fade: 0.07, key })) {
+          play(a, root, CAST_CLIP, { loop: false, ts, fade: 0.07, key });
+        }
+      }
     } else if (info.attack) {
       const atk = info.attack;
       const list = ATTACK_CLIPS[classId] || ATTACK_CLIPS.warrior;
@@ -716,4 +727,3 @@ export function animateHero(root, dt, info) {
     console.warn('[hero] animation failed:', err && err.message ? err.message : err);
   }
 }
-
