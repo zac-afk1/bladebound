@@ -224,6 +224,8 @@ function onKeyDown(e) {
     return;
   }
   if (e.code !== 'KeyE' || e.repeat) return;
+  // While the hero stands by a lore tablet, E reads the tablet instead of casting a skill.
+  if (document.body.classList.contains('tablet-near')) return;
   const game = api();
   if (!game || game.mode !== 'playing') return;
   const p = game.player;
