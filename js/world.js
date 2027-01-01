@@ -107,8 +107,16 @@ export function canStand(x, z, r, list = colliders) {
   return isWalkable(x, z, r) && !blockedByCollider(x, z, r, list);
 }
 
+// The hub can take over ground collision while it is on screen.
+let collisionProvider = null;
+/** Give another map (the hub) the ground collision, or pass null to get the level back. */
+export function setCollisionProvider(provider) {
+  collisionProvider = typeof provider === 'function' ? provider : null;
+}
+
 /** Slide a hero circle through the tile map. Returns true when it moved. */
 export function moveCircle(pos, dx, dz, radius, list = colliders) {
+  if (collisionProvider) return collisionProvider(pos, dx, dz, radius);
   const ox = pos.x, oz = pos.z;
   if (dx === 0 && dz === 0) return false;
   const nx = ox + dx, nz = oz + dz;
@@ -509,6 +517,12 @@ export function checkChest(pos) {
 
 export function findNearestBreakable() { return null; }
 export function damageProps() { return []; }
+
+/** Show or hide the whole level (hidden while the hub is on screen). */
+export function setLevelVisible(visible) {
+  if (staticGroup) staticGroup.visible = visible;
+  if (propGroup) propGroup.visible = visible;
+}
 
 /** Enemies for this map: nearby spawn groups plus the Warden. */
 export function getSpawns() {
