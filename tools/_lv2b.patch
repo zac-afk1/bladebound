@@ -1,0 +1,396 @@
+diff --git a/js/enemies.js b/js/enemies.js
+index 0a88ade..06f0f45 100644
+--- a/js/enemies.js
++++ b/js/enemies.js
+@@ -57,6 +57,16 @@ export const ENEMY_TYPES = {
+     lunge: { speed: 9.5, time: 0.42, hit: 1.67 }, lungeWindup: 0.64, lungeEvery: 2,
+     ringRadius: 2.6, ringColor: 0x7dffd0,
+   },
++  // Level 2 boss: the Bone Warden model in a warm amber coat, bigger and tougher.
++  // One slow ground slam: it raises its weapon for a long, telegraphed wind-up (the
++  // warning ring is the danger zone), then smashes the floor all around it.
++  herald: {
++    kind: 'herald', name: 'The Bone Herald', hp: 240, speed: 1.85, damage: 26, range: 2.7, radius: 1.0,
++    aggro: 22, xp: 150, windup: 1.15, recover: 1.15, cooldown: 1.0, gold: [36, 48], gearChance: 1,
++    burst: 0xffb066, hover: 0, knockScale: 0.05, miniBoss: true, staggerResist: true,
++    slam: { radius: 3.2, damage: 26 }, ringRadius: 3.2, ringColor: 0xff8a3c,
++    scale: 1.22, tint: 0xff9a6a,
++  },
+   boss: {
+     kind: 'boss', name: 'The Hollow King', hp: 190, speed: 2.15, damage: 14, range: 2.45, radius: 0.9,
+     aggro: 20, xp: 120, windup: 0.62, recover: 0.95, cooldown: 0.62, gold: [32, 42], gearChance: 1,
+@@ -111,7 +121,7 @@ export class Enemy {
+     // code-built shape at first, then the real rigged model once it loads.
+     this.root = new THREE.Group();
+     this.root.name = 'enemy-' + this.kind;
+-    this.baseScale = 1;
++    this.baseScale = this.def.scale || 1;
+     this.root.position.set(spawn.x, this.baseY, spawn.z);
+     this.root.rotation.y = this.facing;
+     sceneGroup.add(this.root);
+@@ -139,16 +149,46 @@ export class Enemy {
+     try { fb = makeExtraModel(this.def.kind) || models.makeEnemyModel(this.def.kind); } catch (e) { fb = null; }
+     if (!fb) return;
+     if (this.vis) this.root.remove(this.vis);
++    this._applyTint(fb);
++    if (this.baseScale !== 1) fb.scale.setScalar(this.baseScale);
+     this.root.add(fb);
+     this.vis = fb;
+     this.flashTarget = fb;
+   }
+ 
++  /** New colour for a reused model: clone its materials, shift them toward the tint, keep hit flash working. */
++  _applyTint(root) {
++    const tint = this.def.tint;
++    if (!tint || !root) return;
++    const col = new THREE.Color(tint);
++    const seen = new Map();
++    const out = [];
++    root.traverse((o) => {
++      if (!o.isMesh || !o.material) return;
++      const one = (m) => {
++        let c = seen.get(m);
++        if (c) return c;
++        c = m.clone();
++        if (c.color) c.color.multiply(col);
++        if (c.emissive) { c.emissive.setHex(0x6a2410); c.emissiveIntensity = Math.max(c.emissiveIntensity || 0, 0.4); }
++        c.userData.baseEmissive = c.emissive ? c.emissive.getHex() : 0;
++        c.userData.baseEmissiveIntensity = c.emissiveIntensity !== undefined ? c.emissiveIntensity : 1;
++        seen.set(m, c);
++        out.push(c);
++        return c;
++      };
++      o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material);
++    });
++    root.userData.mats = out;
++    if (this.modelInst && Array.isArray(this.modelInst.mats)) for (const c of out) this.modelInst.mats.push(c);
++  }
++
+   _useReal(inst) {
+     if (this.vis) this.root.remove(this.vis);
+     this.modelInst = inst;
+     this.vis = inst.holder;
+     this.flashTarget = inst.holder;
++    this._applyTint(inst.holder);
+     this.root.add(inst.holder);
+     this.root.scale.setScalar(this.baseScale);
+     this.root.rotation.z = 0;
+@@ -219,6 +259,14 @@ export class Enemy {
+     this._enter('recover', 0);
+     this.recoverTimer = this.def.recover;
+     this.cooldown = this.def.cooldown + Math.random() * 0.25;
++    const slam = this.def.slam;
++    if (slam) {
++      // Slow ground slam: the growing warning ring is the danger zone, all around the monster.
++      if (ctx.playing && !ctx.playerDead && dist <= slam.radius + 0.4) {
++        if (ctx.onHitPlayer) ctx.onHitPlayer(slam.damage, this, this.pos.x, this.pos.z);
++      }
++      return;
++    }
+     // The hero has a 0.5 radius. Attacks land mostly in front of the monster.
+     if (ctx.playing && !ctx.playerDead && dist <= this.def.range + 0.55 && (dot >= -0.25 || this.def.boss)) {
+       if (ctx.onHitPlayer) ctx.onHitPlayer(this.def.damage, this, this.pos.x, this.pos.z);
+@@ -623,7 +671,7 @@ export class Enemy {
+         m.position.set(Math.cos(a) * m.userData.radius, m.userData.baseY + Math.sin(a * 1.7) * 0.16, Math.sin(a) * m.userData.radius);
+       }
+       this.root.position.y = y;
+-    } else if (this.kind === 'brute' || this.kind === 'warden') {
++    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald') {
+       // Heavy walkers: brute slam and warden slam / lunge share one rig.
+       const isBrute = this.kind === 'brute';
+       const rate = isBrute ? 4.8 : 6.4;
+diff --git a/js/main.js b/js/main.js
+index 59d2949..c192f4f 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -561,7 +561,7 @@ if (boss) {
+ state.flags.wardenDefeated = true;
+ world.setWardenAlive(false);
+ player.invuln = Math.max(player.invuln, 1.6);
+-ui.toast(STORY.level1.wardenDown, { color: '#ffb15a', icon: 'crown' });
++ui.toast(levelStory(world.getLevel().id).wardenDown, { color: '#ffb15a', icon: 'crown' });
+ }
+ ui.updateBoss(bossForHud());
+ ui.updateHud(state, player);
+@@ -617,6 +617,22 @@ world.setCollisionProvider(null);
+ }
+ }
+ 
++/** Sky, fog and light for the level on screen (each level def carries its own lighting). */
++function applyLevelLight(def) {
++const lt = (def && def.lighting) || {};
++const sky = lt.sky || 0x080b14;
++scene.background.setHex(sky);
++scene.fog.color.setHex(sky);
++scene.fog.near = lt.fogNear || 31;
++scene.fog.far = lt.fogFar || 64;
++hemi.intensity = lt.hemi ?? 1.45;
++hemi.color.setHex(lt.hemiSky || 0xa6c4ff);
++hemi.groundColor.setHex(lt.hemiGround || 0x2c1b26);
++sun.intensity = lt.sun ?? 2.5;
++sun.color.setHex(lt.sunColor || 0xffe0b8);
++rim.intensity = lt.rim ?? 0.6;
++}
++
+ const enemyCtx = {
+ playerPos: player.pos, playing: false, playerDead: false, crit: false,
+ onHitPlayer: handlePlayerHit,
+@@ -773,7 +789,7 @@ const level = world.getLevel();
+ const spawns = world.getSpawns().filter((s) => !(s.warden && f.wardenDefeated));
+ enemies.spawnRoom({ enemies: spawns, level: level.id }, state);
+ ui.setLevel(level);
+-if (!opts.silentBanner) ui.showBanner(STORY.level1.kicker, level.name);
++if (!opts.silentBanner) ui.showBanner(levelStory(level.id).kicker || STORY.world, level.name);
+ sfx('room');
+ saveNow();
+ }
+@@ -898,9 +914,12 @@ saveNow();
+ shell.tick(state);
+ }
+ 
+-/** Start one level of the Ember Gate list. Only The Ashen Gate is open so far. */
++/** Start one level of the Ember Gate list. The Hall of Bones needs the Ashen Gate cleared. */
+ function startLevel(id) {
+-if (id !== STORY.level1.key) return;
++const openIds = ['ashen-gate', 'hall-of-bones'];
++if (!openIds.includes(id)) return;
++const cleared = (state.progress && Array.isArray(state.progress.cleared)) ? state.progress.cleared : [];
++if (id === 'hall-of-bones' && !cleared.includes('ashen-gate')) return;
+ if (charWindow.isOpen()) charWindow.close();
+ hubUI.close();
+ hubUI.setHubVisible(false);
+@@ -908,6 +927,7 @@ resetLevelFlags();
+ state.hub = false;
+ state.map = id;
+ state.room = 0;
++world.loadLevel(id);
+ const start = world.getInfo().start;
+ state.position = { x: start.x, z: start.z };
+ showLevelRun();
+@@ -920,6 +940,8 @@ if (typeof f.keyHeld !== 'boolean') f.keyHeld = false;
+ if (typeof f.wardenDefeated !== 'boolean') f.wardenDefeated = false;
+ if (typeof f.beaconLit !== 'boolean') f.beaconLit = false;
+ if (!Array.isArray(f.openedChests)) f.openedChests = [];
++// Pick the saved map (or level 1) before reading its start tile.
++world.loadLevel(state.map || 'ashen-gate');
+ const start = world.getInfo().start;
+ const levelId = world.getLevel().id;
+ // A run always starts on S. A save from another or an older map also restarts on S.
+@@ -934,6 +956,7 @@ saveDirty = false;
+ hubUI.setHubVisible(false);
+ document.body.classList.remove('mode-hub');
+ setHubMode(false);
++applyLevelLight(world.getLevel());
+ ui.hideAllModals();
+ shell.closeSheets();
+ ui.hideTitle();
+@@ -952,7 +975,7 @@ fx.clear();
+ fxCall('clear');
+ enterLevel({ silentBanner: true });
+ const card = levelCard(world.getLevel().id);
+-ui.showBanner(STORY.level1.kicker, card.title, card.goal, card.story);
++ui.showBanner(levelStory(world.getLevel().id).kicker || STORY.world, card.title, card.goal, card.story);
+ ui.updateHud(state, player);
+ ui.updateBoss(bossForHud());
+ ui.setDodgeReady(true);
+@@ -971,6 +994,8 @@ document.body.classList.remove('tablet-near');
+ mode = 'title';
+ hasRunStarted = false;
+ state = save.newState();
++// The title diorama always shows the Ashen Gate, whatever level was played last.
++world.loadLevel('ashen-gate');
+ world.syncOpenedChests([]);
+ enemies.clear();
+ loot.clear();
+@@ -983,6 +1008,7 @@ hubUI.hideIntro();
+ hubUI.setHubVisible(false);
+ document.body.classList.remove('mode-hub');
+ setHubMode(false);
++applyLevelLight(world.getLevel());
+ activeSlot = save.getActiveSlot();
+ world.resetLevel({});
+ const start = world.getInfo().start;
+@@ -1076,7 +1102,7 @@ ui.showDeath(false);
+ mode = 'playing';
+ resetInput();
+ const card = levelCard(world.getLevel().id);
+-ui.showBanner(STORY.level1.kicker, card.title, card.goal, card.story);
++ui.showBanner(levelStory(world.getLevel().id).kicker || STORY.world, card.title, card.goal, card.story);
+ updateCamera(0.016, true);
+ ui.updateHud(state, player);
+ ui.updateBoss(bossForHud());
+@@ -1450,12 +1476,13 @@ tablets.setNear(def ? { id: tabId, title: def.title } : null);
+ document.body.classList.toggle('tablet-near', !!def);
+ }
+ 
+-// The Ashen Key opens the north door.
++// The level key (Ashen Key, Bone Key) opens the north door.
++const levelText = levelStory(world.getLevel().id);
+ if (world.checkKey(player.pos)) {
+ state.flags.keyHeld = true;
+ world.openDoor();
+ sfx('coin');
+-ui.toast(STORY.level1.keyFound, { color: '#ffd35a', icon: 'spark' });
++ui.toast(levelText.keyFound, { color: '#ffd35a', icon: 'spark' });
+ ui.updateHud(state, player);
+ saveNow();
+ }
+@@ -1463,14 +1490,14 @@ saveNow();
+ doorMsgTimer = Math.max(0, doorMsgTimer - dt);
+ if (world.checkDoorBump(player.pos) && doorMsgTimer <= 0) {
+ doorMsgTimer = 2.6;
+-ui.toast(STORY.level1.doorLocked, { color: '#f2bf5b' });
++ui.toast(levelText.doorLocked, { color: '#f2bf5b' });
+ }
+ // Touch the beacon after the Warden is dead: it lights and the exit gate opens.
+ if (world.checkBeacon(player.pos)) {
+ state.flags.beaconLit = true;
+ sfx('levelup');
+ addShake(0.22);
+-ui.toast(STORY.level1.beaconLitToast, { color: '#ffb15a', icon: 'spark' });
++ui.toast(levelText.beaconLitToast, { color: '#ffb15a', icon: 'spark' });
+ // The camera turns to the flame for a short beat.
+ camBeats.trigger('beacon');
+ ui.updateHud(state, player);
+diff --git a/js/world.js b/js/world.js
+index c348ea2..322caba 100644
+--- a/js/world.js
++++ b/js/world.js
+@@ -7,6 +7,8 @@
+ import * as THREE from './vendor/three.module.js';
+ import * as models from './models.js';
+ import LEVEL from './levels/level1.js';
++import LEVEL2 from './levels/level2.js';
++import { getTheme, buildBoneDecor } from './level-themes.js';
+ 
+ export const TILE = 2.0;
+ export const WALL_HEIGHT = 3.8;
+@@ -14,11 +16,12 @@ export const WALL_HEIGHT = 3.8;
+ export const ROOMS = [];
+ export const CORRIDORS = [];
+ 
+-const FLOOR_PALETTE = [0x2b3749, 0x344357, 0x3d5068, 0x1d2533];
++const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2 };
+ const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', 'L', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+ const SOLID = new Set(['#', 'P']);
+ 
+ let level = LEVEL;
++let theme = getTheme(level.theme);
+ let cols = 0;
+ let rows = 0;
+ let halfW = 0;
+@@ -141,10 +144,10 @@ function makeCollider(x, z, r, kind, extra = {}) {
+ function buildFloor(group) {
+   const width = cols * TILE;
+   const depth = rows * TILE;
+-  const floor = models.makeFloor(width, depth, FLOOR_PALETTE, 3);
++  const floor = models.makeFloor(width, depth, theme.floor, 3);
+   floor.position.set(0, 0, 0);
+   group.add(floor);
+-  const outer = models.makeFloor(width + 40, depth + 40, [0x0b101c, 0x0e1422, 0x121b2d, 0x080b12], 77);
++  const outer = models.makeFloor(width + 40, depth + 40, theme.outerFloor, 77);
+   outer.position.set(0, -0.09, 0);
+   group.add(outer);
+   buildChasms(group);
+@@ -171,8 +174,8 @@ function buildChasms(group) {
+   }
+   if (!rects.length) return;
+   const plane = new THREE.PlaneGeometry(1, 1);
+-  const lip = new THREE.MeshLambertMaterial({ color: 0x05080f });
+-  const water = new THREE.MeshLambertMaterial({ color: 0x0a1526, emissive: 0x060d1a, emissiveIntensity: 0.6 });
++  const lip = new THREE.MeshLambertMaterial({ color: theme.chasmLip });
++  const water = new THREE.MeshLambertMaterial({ color: theme.chasmSheen, emissive: theme.chasmEmissive, emissiveIntensity: theme.chasmGlow });
+   for (const q of rects) {
+     const sx = q.w * TILE, sz = q.h * TILE;
+     const x = centerX(q.c) - TILE / 2 + sx / 2;
+@@ -194,8 +197,8 @@ function buildChasms(group) {
+ function buildWalls(group) {
+   const used = new Uint8Array(cols * rows);
+   const isWall = (c, r) => tileAt(c, r) === '#';
+-  const stone = new THREE.MeshLambertMaterial({ color: 0x3a4458 });
+-  const cap = new THREE.MeshLambertMaterial({ color: 0x56657f });
++  const stone = new THREE.MeshLambertMaterial({ color: theme.wall });
++  const cap = new THREE.MeshLambertMaterial({ color: theme.wallCap });
+   const box = new THREE.BoxGeometry(1, 1, 1);
+   const rects = [];
+   for (let r = 0; r < rows; r++) {
+@@ -241,13 +244,23 @@ function addTorch(group, t) {
+   const root = models.makeTorch();
+   root.position.set(t.x + off.x, 0, t.z + off.z);
+   root.rotation.y = Math.atan2(off.x, off.z);
+-  const light = new THREE.PointLight(0xff8a3c, 15, 9.5, 2);
++  if (theme.coldFlame && root.userData.flame) {
++    // Bones theme: cold pale flames instead of ashen orange.
++    root.userData.flame.traverse((o) => {
++      if (!o.isMesh || !o.material || !o.material.clone) return;
++      const m = o.material.clone();
++      if (m.color) m.color.setHex(0xbfe0ff);
++      if (m.emissive) { m.emissive.setHex(0x6ea8e8); m.emissiveIntensity = 1.05; }
++      o.material = m;
++    });
++  }
++  const light = new THREE.PointLight(theme.torchLight, theme.torchIntensity, 9.5, 2);
+   light.position.y = 2.35;
+   root.add(light);
+   group.add(root);
+   const phase = (t.c * 1.7 + t.r * 0.9) % 6.28;
+   if (root.userData.flame) flames.push({ flame: root.userData.flame, phase, base: 1 });
+-  lights.push({ light, base: 15, phase });
++  lights.push({ light, base: theme.torchIntensity, phase });
+ }
+ 
+ function addPillar(group, p) {
+@@ -533,23 +546,41 @@ export function resetLevel(saveFlags = {}) {
+ }
+ 
+ // ---------------------------------------------------------------- build
+-export function initWorld(sceneArg, levelArg) {
+-  if (!sceneArg) return;
+-  scene = sceneArg;
+-  level = levelArg || LEVEL;
++function buildStatic() {
+   cols = level.tiles[0].length;
+   rows = level.tiles.length;
+   halfW = cols * TILE / 2;
+   halfD = rows * TILE / 2;
++  theme = getTheme(level.theme);
+   if (staticGroup) scene.remove(staticGroup);
+   staticGroup = new THREE.Group();
+   staticGroup.name = 'dungeon-static';
+   scene.add(staticGroup);
+   buildFloor(staticGroup);
++  if (theme.decor === 'bones') buildBoneDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
+   buildWalls(staticGroup);
+   walked = new Uint8Array(cols * rows);
++}
++
++export function initWorld(sceneArg, levelArg) {
++  if (!sceneArg) return;
++  scene = sceneArg;
++  if (levelArg) level = levelArg;
++  buildStatic();
++  initialized = true;
++  rebuildProps();
++}
++
++/** Switch to another planned level map (by id) and rebuild its floor, walls, theme props and objects. */
++export function loadLevel(id) {
++  const next = LEVELS[id] || LEVEL;
++  if (initialized && next === level) return level.id;
++  level = next;
++  if (!scene) return level.id;
++  buildStatic();
+   initialized = true;
+   rebuildProps();
++  return level.id;
+ }
+ 
+ // ---------------------------------------------------------------- props + objectives
+@@ -720,6 +751,7 @@ export function getMap() {
+     door: info.door ? { c: info.door.c, r: info.door.r, open: flags.doorOpen } : null,
+     warden: info.warden ? { c: info.warden.c, r: info.warden.r, alive: wardenAlive } : null,
+     chest: info.chest ? { c: info.chest.c, r: info.chest.r } : null,
++    chests: chestStates.map((c) => { const cell = cellOf(c.x, c.z); return { c: cell.c, r: cell.r, opened: c.opened }; }),
+     player: { c: cellOf(p.x, p.z).c, r: cellOf(p.x, p.z).r },
+   };
+ }
