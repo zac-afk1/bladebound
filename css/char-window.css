@@ -290,6 +290,19 @@
   overflow: hidden;
 }
 #char-window .cw-panel[hidden] { display: none !important; }
+#char-window .cw-tab-count.is-zero { display: none; }
+
+/* Skills tab: the skill tree widget fills the mount (it caps itself on desktop). */
+#char-window .cw-panel-skills { padding: 10px; }
+#char-window .cw-skills-mount {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+}
 
 /* Character tab: the sheet scrolls inside .cs; give the mount a real height. */
 #char-window .cw-sheet-mount {
@@ -463,6 +476,7 @@
   #char-window .cw-tabs { padding: 5px 8px 0; gap: 4px; }
   #char-window .cw-tab { flex: 1 1 0; min-width: 0; min-height: 38px; padding: 8px 8px 9px; font-size: 15px; letter-spacing: 0.09em; }
   #char-window .cw-panel-inv { padding: 8px; gap: 6px; }
+  #char-window .cw-panel-skills { padding: 0; }
   #char-window .cw-worn { gap: 4px; }
   #char-window .cw-worn-slot { min-height: 42px; padding: 5px 5px 5px 7px; border-radius: 8px; }
   #char-window .cw-worn-label { font-size: 7.5px; letter-spacing: 0.11em; }
@@ -482,6 +496,7 @@
   #char-window .cw-tabs { padding-top: 3px; }
   #char-window .cw-tab { min-height: 34px; padding-top: 6px; padding-bottom: 7px; }
   #char-window .cw-panel-inv { padding-top: 6px; padding-bottom: 6px; }
+  #char-window .cw-panel-skills { padding: 0; }
   #char-window .cw-worn-slot { min-height: 38px; padding-top: 4px; padding-bottom: 4px; }
 }
 
