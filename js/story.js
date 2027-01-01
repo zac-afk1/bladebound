@@ -192,8 +192,33 @@ const LEVELS = {
   'throne-of-ash': {
     key: 'throne-of-ash',
     title: 'Throne of Ash',
+    kicker: 'Emberdeep \u00b7 The throne at the top of the deep',
     goal: 'Light the last beacon. Face the Hollow King.',
-    clearedSummary: 'The Hollow King is gone. Every beacon burns bright.',
+    goalNoKey: 'Find the Ash Key in the west room.',
+    goalKey: 'Unlock the north door. Defeat the Hollow King.',
+    goalWarden: 'The Hollow King is down. Touch the beacon to light it.',
+    goalLit: 'The beacon burns. Leave through the open gate.',
+    done: 'The beacon burns. The way home opens.',
+    keyName: 'Ash Key',
+    keyHeld: 'Key: held',
+    keyMissing: 'Key: not found',
+    beaconLit: 'Beacon: lit',
+    beaconDark: 'Beacon: dark',
+    doorLocked: 'Needs the Ash Key',
+    keyFound: 'Ash Key found! The north door is open.',
+    chestOpened: 'Chest opened!',
+    wardenName: 'The Hollow King',
+    wardenDown: 'The Hollow King falls! Light the beacon.',
+    beaconLitToast: 'The beacon burns. The way home opens.',
+    exitLocked: 'The gate is dark. Light the beacon first.',
+    clearedTitle: 'Story complete',
+    clearedButton: 'Back to Hearthhold',
+    clearedSummary: 'The Hollow King is gone. The deep is quiet, and every beacon burns bright. The story is done.',
+    story: [
+      'At the top of Emberdeep, above the crypt, the Throne of Ash waits.',
+      'The Hollow King sits there, cold and still, and he wants the last fire too.',
+      'Relight the last beacon and end the long night.',
+    ],
   },
 };
 
@@ -359,6 +384,23 @@ export const STORY = {
         'Now he guards the crypt fire. Step back when his ring grows.',
       ],
     },
+    // Two lore tablets in level 7: the entry stair hall and the ash bridge alcove.
+    wardensrow: {
+      title: 'The Four Wardens',
+      lines: [
+        'Four Wardens stood between you and this door, one for each hall below.',
+        'The Bone Warden, the Bone Herald, the Pale Cantor and the Crystal Warden.',
+        'You beat them all. Now only the king who made them cold is left.',
+      ],
+    },
+    hollowking: {
+      title: 'The Hollow King',
+      lines: [
+        'Long ago the Hollow King wanted every fire for himself.',
+        'He pulled the warmth out of the stone, and his crown went cold.',
+        'Now he waits on the Throne of Ash. Light the beacon and end the long night.',
+      ],
+    },
   },
   introCards: INTRO_CARDS,
   levels: LEVELS,
@@ -373,7 +415,8 @@ export const STORY = {
     goalCrystal: 'Crystal Hollow is open. Pick it at the Ember Gate.',
     goalEmber: 'Ember Forge is open. Pick it at the Ember Gate.',
     goalCrypt: "The Warden's Crypt is open. Pick it at the Ember Gate.",
-    goalDone: "The Warden's Crypt is clear. The Throne of Ash waits above.",
+    goalThrone: 'The Throne of Ash is open. Pick it at the Ember Gate.',
+    goalFinished: 'The Hollow King is gone. The deep is quiet. The story is done.',
     talk: 'Talk to',
     saelName: 'Mother Sael',
     saelRole: 'Fire keeper',
@@ -393,6 +436,11 @@ export const STORY = {
     saelLinesIdle: [
       'The fire is steady, Wanderer. You are safe here for a while.',
       'See Dorn and Pip, then step through the Ember Gate when you are ready.',
+    ],
+    // The last talk in the game: the Hollow King is gone and every beacon burns.
+    saelLinesDone: [
+      'The deep is quiet now, Wanderer. The Hollow King is gone.',
+      'Every beacon burns bright, and the story is done. Rest by the fire.',
     ],
     say: 'Talk',
     gateButton: 'Open the Ember Gate',

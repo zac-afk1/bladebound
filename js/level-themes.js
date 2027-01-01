@@ -7,6 +7,9 @@
 // lines, anvils, slag piles and lava channels with glowing edges.
 // crypt (level 6): the stone crypt below the forge, where the Wardens were made. Dark
 // blue-green stone, cold torch light, tomb niches, candle ledges, statues, iron grilles.
+// throne (level 7): the Throne of Ash at the top of the deep. Black basalt, grey ash
+// drifts, dark red ember cracks, cold blue-grey torch light, hanging chains, tall dark
+// pillars, dim orange braziers and four Warden statues.
 // Theme props are drawn in code with instanced meshes, so the draw cost stays low.
 
 import * as THREE from './vendor/three.module.js';
@@ -134,6 +137,28 @@ export const THEMES = {
     torchIntensity: 13,
     coldFlame: true,
     sky: 0x07100f,
+  },
+  // Level 7: the Throne of Ash, the last level. The coldest and grandest room in the
+  // game: black basalt floor, grey ash drifts, dark red ember cracks in the floor, cold
+  // blue-grey torch light, hanging chains, tall dark pillars and braziers with dim
+  // orange fire. The ash chasm is a deep, almost black drop with a faint cold gleam.
+  throne: {
+    floor: [0x2b2e38, 0x343844, 0x3e424e, 0x1f222b],
+    outerFloor: [0x07080c, 0x0a0c11, 0x0e1118, 0x050609],
+    wall: 0x2c303b,
+    wallCap: 0x5e6474,
+    decor: 'throne',
+    chasmLip: 0x0e0f14,
+    chasmSheen: 0x23262e,
+    chasmEmissive: 0x0c0e13,
+    chasmGlow: 0.55,
+    chasmRimY: 0.035,
+    chasmY: 0.06,
+    chasmInset: 1.0,
+    torchLight: 0x9fb6d6,
+    torchIntensity: 13,
+    coldFlame: true,
+    sky: 0x070910,
   },
 };
 
@@ -771,6 +796,276 @@ export function buildCryptDecor(group, level, helper) {
   place(new THREE.BoxGeometry(1, 1, 1), matPale, pale, boxSet, true);
   place(new THREE.BoxGeometry(1, 1, 1), matIron, iron, boxSet, false);
   place(new THREE.ConeGeometry(1, 1, 5), matFlame, flames, (k) => { _p.set(k.x, k.y + k.h * 0.5, k.z); _s.set(k.r, k.h, k.r); }, false);
+}
+
+/**
+ * Draw the throne decor: grey ash drifts, dark red ember cracks in the basalt floor, tall
+ * dark pillar bands, hanging chains, dim orange braziers, the grand dark throne behind
+ * the Hollow King, basalt bridge decks with dark kerbs over the ash chasm, dark arches
+ * over the gateways and four statue niches in the Hall of Wardens (one per Warden the
+ * hero has beaten). Instanced boxes, cones and ash lumps keep the draw cost low.
+ */
+export function buildThroneDecor(group, level, helper) {
+  const { cols, rows, TILE, centerX, centerZ } = helper;
+  const tileAt = (c, r) => (r >= 0 && r < rows && c >= 0 && c < cols) ? level.tiles[r][c] : '#';
+  const isOpen = (ch) => ch !== '#' && ch !== '~' && ch !== 'P';
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const dark = []; // basalt: bridge decks and kerbs, pillar bands, throne, pedestals, niches
+  const black = []; // iron: chains, brazier stands and bowls, statue swords and staves
+  const ash = []; // flat grey ash patches beside walls and chasm lips
+  const lumps = []; // low ash drifts (squashed icosahedrons)
+  const crack = []; // dark red ember cracks in the floor, coals, glyphs
+  const bone = [], amber = [], pale = [], ice = []; // statue stone, one list per Warden
+  const glow = []; // tiny bright details: statue eyes, gems, ember emblems
+  const flame = [], core = []; // dim orange brazier fire and its brighter heart (cones)
+  const gem = []; // ember gems on pillars and the throne top (octahedrons)
+  const push = (list, x, y, z, sx, sy, sz, ry = 0) => list.push({ x, y, z, sx, sy, sz, ry });
+  let chains = 0, drifts = 0, braziers = 0, cracks = 0;
+  const addBrazier = (bx, bz) => {
+    push(black, bx, 0.05, bz, 0.52, 0.1, 0.52);
+    push(black, bx, 0.44, bz, 0.18, 0.8, 0.18);
+    push(black, bx, 1.02, bz, 0.3, 0.24, 0.3);
+    push(black, bx, 1.16, bz, 0.66, 0.16, 0.66);
+    push(black, bx, 1.27, bz, 0.56, 0.1, 0.56);
+    push(crack, bx, 1.34, bz, 0.44, 0.08, 0.44);
+    flame.push({ x: bx, y: 1.36 + 0.24, z: bz, r: 0.27, h: 0.48 });
+    core.push({ x: bx, y: 1.36 + 0.13, z: bz, r: 0.13, h: 0.27 });
+  };
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ch = tileAt(c, r);
+      const x = centerX(c), z = centerZ(r);
+      const h = cellHash(c, r, 57);
+      if (ch === 'P') {
+        // Tall dark pillar: basalt foot, mid band, dark capital and an ember gem on top.
+        push(dark, x, 0.28, z, 1.58, 0.56, 1.58);
+        push(dark, x, 1.94, z, 1.04, 0.32, 1.04);
+        push(dark, x, 3.66, z, 1.52, 0.3, 1.52);
+        push(crack, x, 3.86, z, 1.16, 0.06, 1.16);
+        gem.push({ x, y: 3.98, z, r: 0.17 });
+        continue;
+      }
+      if (ch === '#') {
+        for (const [dc, dr] of dirs) {
+          if (!isOpen(tileAt(c + dc, r + dr))) continue;
+          const fx = x + dc * (TILE / 2 + 0.05), fz = z + dr * (TILE / 2 + 0.05);
+          const ry = dc !== 0 ? (dc > 0 ? Math.PI / 2 : -Math.PI / 2) : (dr > 0 ? 0 : Math.PI);
+          const cs = Math.cos(ry), sn = Math.sin(ry);
+          const put = (list, lx, ly, lz, sx, sy, sz) => push(list, fx + lx * cs + lz * sn, ly, fz - lx * sn + lz * cs, sx, sy, sz, ry);
+          if (h % 9 === 4 && chains < 16) {
+            // Hanging chain with a heavy iron weight at the end.
+            const len = 0.9 + (h % 5) * 0.3;
+            const lx = ((h % 3) - 1) * 0.5;
+            put(black, lx, 3.55 - len / 2, 0.42, 0.055, len, 0.055);
+            put(black, lx, 3.55 - len - 0.07, 0.42, 0.15, 0.15, 0.15);
+            chains++;
+          } else if (h % 6 === 2) {
+            // Cold basalt band along the foot of the wall.
+            put(dark, 0, 0.2, 0.14, 1.92, 0.4, 0.28);
+          }
+          break;
+        }
+        continue;
+      }
+      if (ch === '~') continue;
+      // Open walkable tile. Bridge deck and dark kerbs where it touches the ash chasm.
+      let nearChasm = false;
+      for (const [dc, dr] of dirs) {
+        if (tileAt(c + dc, r + dr) !== '~') continue;
+        push(dark, x + dc * 0.9, 0.19, z + dr * 0.9, dr !== 0 ? 1.98 : 0.16, 0.34, dr !== 0 ? 0.16 : 1.98);
+        nearChasm = true;
+      }
+      if (nearChasm) push(dark, x, 0.03, z, 1.98, 0.06, 1.98);
+      if (ch === '.') {
+        // Ash drift and a flat ash patch at the foot of a wall.
+        for (const [dc, dr] of dirs) {
+          if (tileAt(c + dc, r + dr) !== '#') continue;
+          if (h % 5 === 0 && drifts < 54) {
+            const off = ((h % 5) - 2) * 0.14;
+            const ax = x + dc * 0.62 + (dc !== 0 ? 0 : off);
+            const az = z + dr * 0.62 + (dc !== 0 ? off : 0);
+            lumps.push({ x: ax, y: 0.06, z: az, r: 0.3 + (h % 4) * 0.06, h: 0.16 + (h % 3) * 0.05, ry: h * 0.03 });
+            if (h % 2 === 0) push(ash, x + dc * 0.76, 0.034, z + dr * 0.76, dr !== 0 ? 0.8 : 0.34, 0.035, dr !== 0 ? 0.34 : 0.8);
+            drifts++;
+          }
+          if (h % 11 === 3 && braziers < 14) {
+            // Dim orange brazier beside the wall.
+            addBrazier(x + dc * 0.64, z + dr * 0.64);
+            braziers++;
+          }
+          break;
+        }
+      }
+      // Dark red ember cracks in the basalt floor.
+      if ((ch === '.' || ch === 'S' || ch === 'W') && h % 3 === 0 && cracks < 140) {
+        const n = 1 + (h % 2);
+        for (let i = 0; i < n; i++) {
+          const hh = h + i * 53;
+          const len = 0.3 + (hh % 5) * 0.14;
+          const ox = ((hh % 9) - 4) * 0.16, oz = (((hh >> 2) % 9) - 4) * 0.16;
+          push(crack, x + ox, 0.038, z + oz, len, 0.024, 0.06 + (hh % 3) * 0.015, ((hh % 7) - 3) * 0.35);
+          cracks++;
+        }
+      }
+    }
+  }
+  // The grand dark throne against the north wall block, facing south into the arena.
+  {
+    const wx = centerX(17.5), wz = centerZ(3) + TILE / 2;
+    push(dark, wx, 0.1, wz + 0.75, 3.5, 0.2, 1.6);
+    push(dark, wx, 0.26, wz + 0.6, 2.95, 0.16, 1.3);
+    push(dark, wx, 0.72, wz + 0.55, 2.0, 0.56, 1.1);
+    push(crack, wx, 1.02, wz + 0.58, 1.5, 0.05, 0.86);
+    push(crack, wx, 1.05, wz + 0.6, 1.14, 0.045, 0.66);
+    for (const side of [-1, 1]) {
+      push(dark, wx + side * 1.1, 1.28, wz + 0.52, 0.34, 1.36, 1.24);
+      push(black, wx + side * 1.1, 2.0, wz + 0.52, 0.4, 0.14, 1.28);
+      push(glow, wx + side * 1.1, 2.14, wz + 1.1, 0.14, 0.14, 0.1);
+    }
+    push(dark, wx, 2.4, wz + 0.08, 2.5, 3.3, 0.34);
+    push(dark, wx, 4.06, wz + 0.1, 2.92, 0.32, 0.46);
+    for (let i = -2; i <= 2; i++) {
+      const hgt = 0.56 - Math.abs(i) * 0.1;
+      push(dark, wx + i * 0.56, 4.24 + hgt / 2, wz + 0.1, 0.22, hgt, 0.24);
+      push(glow, wx + i * 0.56, 4.28 + hgt, wz + 0.25, 0.1, 0.12, 0.08);
+    }
+    push(glow, wx, 2.8, wz + 0.27, 0.34, 0.44, 0.08);
+    push(core, wx, 3.3, wz + 0.3, 0.09, 0.16, 0.05);
+  }
+  // Two tall braziers flank the throne, and a ring of ember cracks marks the king's ground.
+  addBrazier(centerX(15), centerZ(4) - 0.56);
+  addBrazier(centerX(20), centerZ(4) - 0.56);
+  {
+    const tx = centerX(17.5), tz = centerZ(5.6);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + 0.2;
+      const rr = 1.45 + (i % 3) * 0.55;
+      const len = 0.5 + (i % 4) * 0.16;
+      push(crack, tx + Math.cos(a) * rr, 0.038, tz + Math.sin(a) * rr, len, 0.024, 0.06, -a);
+    }
+  }
+  // Four statue niches in the Hall of Wardens: one effigy for each Warden the hero beat.
+  for (const a of level.alcoves || []) {
+    const ax = centerX(a.col), az = centerZ(a.row);
+    const ry = a.rot || 0;
+    const cs = Math.cos(ry), sn = Math.sin(ry);
+    const put = (list, lx, ly, lz, sx, sy, sz) => push(list, ax + lx * cs + lz * sn, ly, az - lx * sn + lz * cs, sx, sy, sz, ry);
+    // Dark niche backdrop, top slab and two carved side posts.
+    put(dark, 0, 1.92, -1.35, 3.0, 3.84, 0.24);
+    put(dark, 0, 3.94, -1.3, 3.4, 0.28, 0.5);
+    for (const side of [-1, 1]) put(dark, side * 1.62, 1.92, -0.9, 0.3, 3.84, 1.0);
+    // Stepped pedestal with an ember glyph on the front.
+    put(dark, 0, 0.16, 0, 1.7, 0.32, 1.7);
+    put(dark, 0, 0.42, 0, 1.36, 0.2, 1.36);
+    put(dark, 0, 0.62, 0, 1.1, 0.22, 1.1);
+    put(crack, 0, 0.42, 0.69, 0.44, 0.1, 0.05);
+    put(crack, 0, 0.24, 0.86, 0.6, 0.06, 0.05);
+    const mat = a.warden === 'bone' ? bone : a.warden === 'herald' ? amber : a.warden === 'cantor' ? pale : ice;
+    const by = 0.73;
+    // Robe, torso, shoulder plates, arms and head.
+    put(mat, 0, by + 0.22, 0, 0.86, 0.44, 0.66);
+    put(mat, 0, by + 0.58, 0, 0.72, 1.1, 0.56);
+    put(mat, 0, by + 1.52, 0, 0.86, 0.78, 0.58);
+    put(mat, 0, by + 1.97, 0, 1.16, 0.22, 0.62);
+    for (const side of [-1, 1]) {
+      put(mat, side * 0.68, by + 1.84, 0, 0.34, 0.5, 0.5);
+      put(mat, side * 0.66, by + 1.2, 0, 0.22, 0.8, 0.28);
+    }
+    put(mat, 0, by + 2.36, 0, 0.44, 0.46, 0.44);
+    for (const side of [-1, 1]) put(glow, side * 0.11, by + 2.38, 0.23, 0.09, 0.07, 0.05);
+    if (a.warden === 'bone') {
+      // Bone Warden: sword point down and a round shield on the left arm.
+      put(black, 0.24, by + 1.1, 0.42, 0.1, 1.34, 0.08);
+      put(black, 0.24, by + 1.8, 0.42, 0.46, 0.1, 0.1);
+      put(black, 0.24, by + 2.0, 0.42, 0.09, 0.32, 0.09);
+      put(mat, -0.62, by + 1.35, 0.34, 0.54, 0.74, 0.12);
+      put(glow, -0.62, by + 1.4, 0.41, 0.16, 0.2, 0.04);
+      put(black, 0, by + 2.63, 0, 0.5, 0.08, 0.5);
+    } else if (a.warden === 'herald') {
+      // Bone Herald: horned helm and a tall staff with a glowing sun disc.
+      for (const side of [-1, 1]) put(mat, side * 0.3, by + 2.7, 0, 0.12, 0.46, 0.14);
+      put(black, 0.78, by + 1.45, 0.3, 0.09, 2.7, 0.09);
+      put(glow, 0.78, by + 2.95, 0.3, 0.3, 0.3, 0.1);
+      put(crack, 0.78, by + 2.95, 0.36, 0.42, 0.07, 0.05);
+      put(black, 0.78, by + 3.14, 0.32, 0.2, 0.22, 0.08);
+    } else if (a.warden === 'cantor') {
+      // Pale Cantor: tall pointed hood and a raised pale orb.
+      put(mat, 0, by + 2.84, -0.02, 0.34, 0.5, 0.34);
+      put(mat, 0, by + 3.18, -0.04, 0.22, 0.34, 0.22);
+      put(mat, 0, by + 3.44, -0.05, 0.1, 0.22, 0.1);
+      put(black, -0.72, by + 1.35, 0.32, 0.08, 1.5, 0.08);
+      put(glow, -0.72, by + 2.2, 0.34, 0.26, 0.26, 0.26);
+    } else {
+      // Crystal Warden: tall ice shards on the shoulders and a broad ice greatsword.
+      for (const side of [-1, 1]) {
+        put(ice, side * 0.72, by + 2.34, 0, 0.2, 0.74, 0.24);
+        put(ice, side * 0.86, by + 2.07, 0, 0.16, 0.5, 0.2);
+      }
+      put(ice, 0, by + 2.68, -0.02, 0.3, 0.46, 0.3);
+      put(ice, 0.26, by + 1.12, 0.44, 0.22, 1.56, 0.1);
+      put(black, 0.26, by + 1.86, 0.44, 0.62, 0.12, 0.12);
+      put(black, 0.26, by + 2.08, 0.44, 0.1, 0.36, 0.1);
+      put(glow, 0.26, by + 0.82, 0.5, 0.12, 0.24, 0.05);
+    }
+  }
+  // Dark stone arches with ember bands over the main gateways.
+  for (const a of level.arches || []) {
+    const ax = centerX(a.col), az = centerZ(a.row);
+    const ry = a.rot || 0;
+    const cs = Math.cos(ry), sn = Math.sin(ry);
+    const at = (lx, ly, lz) => ({ x: ax + lx * cs + lz * sn, y: ly, z: az - lx * sn + lz * cs, ry });
+    for (const side of [-1, 1]) {
+      dark.push({ ...at(side * 2.3, 1.72, 0), sx: 0.54, sy: 3.44, sz: 0.6 });
+      dark.push({ ...at(side * 2.3, 0.22, 0), sx: 0.86, sy: 0.44, sz: 0.9 });
+      dark.push({ ...at(side * 2.3, 3.56, 0), sx: 0.7, sy: 0.28, sz: 0.76 });
+      crack.push({ ...at(side * 2.3, 2.62, 0), sx: 0.6, sy: 0.12, sz: 0.65, ry });
+    }
+    dark.push({ ...at(0, 3.44, 0), sx: 5.6, sy: 0.42, sz: 0.62 });
+    black.push({ ...at(0, 3.74, 0), sx: 4.4, sy: 0.14, sz: 0.46 });
+  }
+  const matDark = new THREE.MeshLambertMaterial({ color: 0x232630, emissive: 0x0e1016, emissiveIntensity: 0.3, flatShading: true });
+  const matBlack = new THREE.MeshLambertMaterial({ color: 0x16181f, emissive: 0x08090c, emissiveIntensity: 0.2, flatShading: true });
+  const matAsh = new THREE.MeshLambertMaterial({ color: 0x676d78, emissive: 0x14171c, emissiveIntensity: 0.25, flatShading: true });
+  const matCrack = new THREE.MeshLambertMaterial({ color: 0x4a1208, emissive: 0x6e1c08, emissiveIntensity: 0.45 });
+  const matGlow = new THREE.MeshLambertMaterial({ color: 0xffa24a, emissive: 0xff6a20, emissiveIntensity: 1.2 });
+  const matFlame = new THREE.MeshLambertMaterial({ color: 0xc2531f, emissive: 0xd8501a, emissiveIntensity: 0.7, flatShading: true });
+  const matCore = new THREE.MeshBasicMaterial({ color: 0xffc46a });
+  const matBone = new THREE.MeshLambertMaterial({ color: 0xd8d2c2, emissive: 0x1c1a14, emissiveIntensity: 0.25, flatShading: true });
+  const matAmber = new THREE.MeshLambertMaterial({ color: 0xc0843a, emissive: 0x3a1e06, emissiveIntensity: 0.4, flatShading: true });
+  const matPale = new THREE.MeshLambertMaterial({ color: 0x9fb6c9, emissive: 0x1a2a38, emissiveIntensity: 0.35, flatShading: true });
+  const matIce = new THREE.MeshLambertMaterial({ color: 0x7fc0e4, emissive: 0x1e4a66, emissiveIntensity: 0.5, flatShading: true });
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+  const place = (geo, mat, list, set, shadow) => {
+    if (!list.length) return;
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    for (let i = 0; i < list.length; i++) {
+      const k = list[i];
+      set(k);
+      _e.set(k.rx || 0, k.ry || 0, k.rz || 0);
+      _q.setFromEuler(_e);
+      _m.compose(_p, _q, _s);
+      im.setMatrixAt(i, _m);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.receiveShadow = !!shadow;
+    im.frustumCulled = false;
+    group.add(im);
+  };
+  const boxSet = (k) => { _p.set(k.x, k.y, k.z); _s.set(k.sx, k.sy, k.sz); };
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  place(unitBox, matDark, dark, boxSet, true);
+  place(unitBox, matBlack, black, boxSet, false);
+  place(unitBox, matAsh, ash, boxSet, false);
+  place(unitBox, matCrack, crack, boxSet, false);
+  place(unitBox, matGlow, glow, boxSet, false);
+  place(unitBox, matBone, bone, boxSet, true);
+  place(unitBox, matAmber, amber, boxSet, true);
+  place(unitBox, matPale, pale, boxSet, true);
+  place(unitBox, matIce, ice, boxSet, true);
+  place(new THREE.IcosahedronGeometry(1, 0), matAsh, lumps, (k) => { _p.set(k.x, k.y, k.z); _s.set(k.r, k.h, k.r * 0.9); }, true);
+  place(new THREE.ConeGeometry(1, 1, 5), matFlame, flame, (k) => { _p.set(k.x, k.y + k.h * 0.5, k.z); _s.set(k.r, k.h, k.r); }, false);
+  place(new THREE.ConeGeometry(1, 1, 5), matCore, core, (k) => { _p.set(k.x, k.y + k.h * 0.5, k.z); _s.set(k.r, k.h, k.r); }, false);
+  place(new THREE.OctahedronGeometry(1, 0), matGlow, gem, (k) => { _p.set(k.x, k.y, k.z); _s.set(k.r, k.r * 1.25, k.r); }, false);
 }
 
 export function getTheme(name) {

@@ -42,6 +42,9 @@ export function createTablets({ onOpen, onClose } = {}) {
   const closeBtn = panel.querySelector('#tablet-close');
   let open = false;
   let near = null;
+  // Id of a tablet whose prompt was put away when its panel closed. The prompt stays
+  // hidden while the hero still stands by that tablet, and comes back after leaving it.
+  let dismissed = null;
 
   function openTablet(def) {
     if (!def || open) return;
@@ -68,7 +71,9 @@ export function createTablets({ onOpen, onClose } = {}) {
     if (!open) return;
     open = false;
     panel.classList.add('is-hidden');
-    if (near) prompt.classList.remove('is-hidden');
+    // Put the prompt away: it must not stay on screen after the panel closes.
+    dismissed = near && near.id ? near.id : null;
+    prompt.classList.add('is-hidden');
     if (onClose) onClose();
   }
 
@@ -76,8 +81,12 @@ export function createTablets({ onOpen, onClose } = {}) {
   function setNear(def) {
     near = def || null;
     if (open) return;
-    prompt.classList.toggle('is-hidden', !near);
-    if (near) {
+    const id = near && near.id ? near.id : null;
+    // Leaving every tablet, or standing by a different one, clears the put-away state.
+    if (!id || (dismissed && id !== dismissed)) dismissed = null;
+    const show = !!near && !(id && id === dismissed);
+    prompt.classList.toggle('is-hidden', !show);
+    if (show) {
       const text = document.getElementById('tablet-prompt-text');
       if (text) text.textContent = near.title ? `Read: ${near.title}` : 'Read tablet';
     }

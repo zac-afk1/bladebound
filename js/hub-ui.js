@@ -143,7 +143,8 @@ export function createHubUI(opts = {}) {
 
   function hubGoal(state) {
     const cleared = (state && state.progress && state.progress.cleared) || [];
-    if (cleared.includes('wardens-crypt')) return H.goalDone;
+    if (cleared.includes('throne-of-ash')) return H.goalFinished;
+    if (cleared.includes('wardens-crypt')) return H.goalThrone;
     if (cleared.includes('ember-forge')) return H.goalCrypt;
     if (cleared.includes('crystal-hollow')) return H.goalEmber;
     if (cleared.includes('ossuary')) return H.goalCrystal;
@@ -212,6 +213,7 @@ export function createHubUI(opts = {}) {
     const current = p.current || 'ashen-gate';
     let key;
     if (!cleared.length) key = 'fresh';
+    else if (cleared.includes('throne-of-ash')) key = 'done';
     else if (OPEN_LEVELS.has(current)) key = 'next';
     else key = 'cleared';
     const changed = key !== lastSaelKey;
@@ -219,6 +221,7 @@ export function createHubUI(opts = {}) {
     if (!changed) return H.saelLinesIdle;
     if (key === 'fresh') return H.saelLinesFresh;
     if (key === 'next') return H.saelLinesNext;
+    if (key === 'done') return H.saelLinesDone;
     return H.saelLinesCleared;
   }
 

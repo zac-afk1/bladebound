@@ -1,6 +1,7 @@
 // Bladebound extra monsters, built in code from Three.js primitives.
 // Brass Sentinel (slow brute), Cinder Imp (fast swarmer), Hex Chanter (caster),
-// The Bone Warden (mini boss) and the hex orb projectile.
+// The Bone Warden (mini boss), the Hollow King's crown and ember cracks, and the hex orb
+// projectile.
 
 import * as THREE from './vendor/three.module.js';
 import { isolateMaterials } from './models.js';
@@ -418,6 +419,71 @@ export function makeHexOrb(radius = 0.32) {
   return root;
 }
 
+// ---------------------------------------------------------------- The Hollow King's crown
+/**
+ * A dark crown and glowing ember cracks for the Hollow King (the black knight model).
+ * Every piece is laid out for a model 2.35 units tall (from the feet to the top of the
+ * head), so the band sits on the helm and the cracks sit on the chest, back and
+ * shoulders. The caller scales the whole group to match the model it is added to.
+ */
+export function makeKingAdornments() {
+  const root = new THREE.Group();
+  root.name = 'king-adornments';
+  const t = 2.35; // reference height: the black knight rig in the game is 2.35 units tall
+  const dark = lam(0x14121a, { emissive: 0x2a0f06, emissiveIntensity: 0.4 });
+  const ember = lam(0xff6a24, { emissive: 0xff4a12, emissiveIntensity: 1.2 });
+  const emberDim = lam(0xc23a12, { emissive: 0xff4a12, emissiveIntensity: 0.85 });
+  const ring = (r, tube, y, mat, seg = 16) => part(root, getGeo(`t:${r}:${tube}:${seg}`, () => new THREE.TorusGeometry(r, tube, 6, seg)), mat, 0, y, 0, Math.PI / 2, 0, 0);
+  const y0 = t - 0.16; // the band sits on the top of the helm
+  // Crown band: a tall dark ring with a glowing ember rim and a bright inner ring.
+  ring(0.44, 0.1, y0, dark);
+  ring(0.44, 0.028, y0 + 0.095, emberDim);
+  ring(0.32, 0.035, y0 + 0.1, ember);
+  // Five tall points: the front point is the tallest and carries a big ember gem.
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2; // i = 0 faces forward (+z)
+    const front = i === 0;
+    const hgt = front ? 0.72 : (i % 2 ? 0.44 : 0.58);
+    const wide = front ? 0.14 : 0.115;
+    const sx = Math.sin(a) * 0.44, sz = Math.cos(a) * 0.44;
+    const spike = part(root, coneG(wide, hgt, 4), dark, sx, y0 + 0.08 + hgt * 0.5, sz);
+    spike.rotation.y = a;
+    part(root, octaG(0.055), ember, sx, y0 + 0.11 + hgt, sz);
+    if (front) part(root, octaG(0.1), ember, 0, y0 + 0.24, 0.48);
+  }
+  // Side prongs, so the crown is wider than the helm when seen from the front.
+  for (const side of [-1, 1]) {
+    const pr = part(root, coneG(0.08, 0.5, 4), dark, side * 0.5, y0 + 0.28, 0);
+    pr.rotation.z = -side * 0.5;
+    part(root, octaG(0.05), emberDim, side * 0.62, y0 + 0.52, 0);
+  }
+  // Thin glowing ember cracks in the near-black armour. The layout follows the black knight
+  // rig: chest front around z +0.42, shoulder tops at y 1.69, arm tops at y 1.55, the cape
+  // back at z -0.72 and the visor at y 1.86. Every seam is half sunk into the armour so it
+  // hugs the body from every camera angle.
+  const seam = (x, y, z, len, wid, ry = 0) => part(root, boxG(len, 0.022, wid), ember, x, y, z, 0, ry, 0);
+  const slash = (x, y, z, len, rz = 0, thick = 0.026) => part(root, boxG(len, thick, 0.04), ember, x, y, z, 0, 0, rz);
+  // chest front
+  slash(0.07, 0.95, 0.405, 0.22, 0.7);
+  slash(-0.06, 1.18, 0.405, 0.26, -0.8);
+  slash(0.02, 1.44, 0.405, 0.18, 0.25);
+  slash(-0.1, 0.8, 0.405, 0.14, 0.5);
+  // visor: two glowing ember eye slits
+  seam(0.085, 1.86, 0.4, 0.11, 0.05, 0.5);
+  seam(-0.085, 1.86, 0.4, 0.11, 0.05, -0.5);
+  // cape back (seen when he turns away)
+  slash(0.07, 1.1, -0.705, 0.26, 0.6);
+  slash(-0.1, 0.85, -0.705, 0.22, -0.7);
+  // shoulder and arm tops: flat seams that read from the overhead camera
+  for (const side of [-1, 1]) {
+    seam(side * 0.44, 1.675, 0.04, 0.3, 0.055, side * 0.4);
+    seam(side * 0.56, 1.675, -0.14, 0.18, 0.045, -side * 0.6);
+    seam(side * 0.86, 1.54, 0, 0.26, 0.045, side * 0.15);
+  }
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  return root;
+}
+
 /** Returns a model for the extra monster kinds, or null for the base ones. */
 export function makeExtraModel(kind) {
   if (kind === 'brute') return makeBrute();
@@ -429,5 +495,6 @@ export function makeExtraModel(kind) {
   if (kind === 'crystal') return makeBrute();
   if (kind === 'forge') return makeBrute();
   if (kind === 'crypt') return makeBrute();
+  if (kind === 'boss') return makeBrute();
   return null;
 }

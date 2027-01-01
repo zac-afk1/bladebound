@@ -6,7 +6,7 @@
 import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
 import * as world from './world.js';
-import { makeExtraModel, makeHexOrb } from './models-monsters.js';
+import { makeExtraModel, makeHexOrb, makeKingAdornments } from './models-monsters.js';
 import {
   openRoomModels, requestEnemyModel, disposeEnemyModel, animateEnemyModel,
   hitEnemyModel, killEnemyModel, setEnemyModelActive, enemyModelInfo,
@@ -108,10 +108,17 @@ export const ENEMY_TYPES = {
     scale: 1.9, tint: 0x4a5f73, tintGlow: 0x1a3a52,
     recolor: { key: 'crypt', body: 0x36444f, accent: 0x7fe0ff },
   },
+  // Level 7 boss, the last fight in the game: the black knight made huge (scale 2.1, the
+  // biggest enemy), near-black armour with glowing ember cracks and a dark crown added in
+  // code (makeKingAdornments). One slow ground slam: 1.4 s wind-up with the warning ring,
+  // 36 damage in radius 3.6. Low aggro, so he wakes when the hero steps into the rotunda.
   boss: {
-    kind: 'boss', name: 'The Hollow King', hp: 190, speed: 2.15, damage: 14, range: 2.45, radius: 0.9,
-    aggro: 20, xp: 120, windup: 0.62, recover: 0.95, cooldown: 0.62, gold: [32, 42], gearChance: 1,
-    burst: 0xc27bff, hover: 0, knockScale: 0.25, boss: true,
+    kind: 'boss', name: 'The Hollow King', hp: 400, speed: 1.8, damage: 36, range: 2.9, radius: 1.05,
+    aggro: 15, xp: 320, windup: 1.4, recover: 1.3, cooldown: 1.1, gold: [70, 92], gearChance: 1,
+    burst: 0xff7a3c, hover: 0, knockScale: 0.04, boss: true, staggerResist: true, crown: true,
+    slam: { radius: 3.6, damage: 36 }, ringRadius: 3.6, ringColor: 0xff6a2a,
+    scale: 2.1, tint: 0x3a343a, tintGlow: 0x0e0705,
+    recolor: { key: 'throne', body: 0x565060, accent: 0x46343c },
   },
 };
 
@@ -182,7 +189,9 @@ export class Enemy {
     this.pos = new THREE.Vector3(spawn.x, 0, spawn.z);
     this.radius = this.def.radius;
     this.baseY = this.def.hover || 0;
-    this.facing = Math.random() * Math.PI * 2;
+    // Bosses face south at spawn (the way the hero arrives). The Hollow King sits on his
+    // throne looking down the rotunda. Everyone else starts at a random angle.
+    this.facing = this.def.boss ? 0 : Math.random() * Math.PI * 2;
     this.state = 'idle';
     this.stateTime = 0;
     this.recoverTimer = 0;
@@ -241,9 +250,27 @@ export class Enemy {
     if (this.vis) this.root.remove(this.vis);
     this._applyTint(fb);
     if (this.baseScale !== 1) fb.scale.setScalar(this.baseScale);
+    this._attachCrown(fb);
     this.root.add(fb);
     this.vis = fb;
     this.flashTarget = fb;
+  }
+
+  /** The Hollow King wears a dark crown and ember cracks, fitted to the top of his model. */
+  _attachCrown(vis) {
+    if (!this.def.crown || !vis) return;
+    try {
+      vis.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(vis);
+      const sy = (vis.scale && vis.scale.y) || 1;
+      let top = (b.max.y - vis.position.y) / sy;
+      if (!(top > 0.6)) top = 2.35;
+      // The crown is laid out for a model 2.35 units tall, so stretch it to this model's
+      // real height in its own local units (works for the real rig and the stand-in).
+      const crown = makeKingAdornments();
+      crown.scale.setScalar(top / 2.35);
+      vis.add(crown);
+    } catch (e) { /* the crown is optional decoration */ }
   }
 
   /** New colour for a reused model: clone its materials, shift them toward the tint, keep hit flash working. */
@@ -287,6 +314,7 @@ export class Enemy {
     this.vis = inst.holder;
     this.flashTarget = inst.holder;
     this._applyTint(inst.holder);
+    this._attachCrown(inst.holder);
     this.root.add(inst.holder);
     this.root.scale.setScalar(this.baseScale);
     this.root.rotation.z = 0;
@@ -769,7 +797,7 @@ export class Enemy {
         m.position.set(Math.cos(a) * m.userData.radius, m.userData.baseY + Math.sin(a * 1.7) * 0.16, Math.sin(a) * m.userData.radius);
       }
       this.root.position.y = y;
-    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald' || this.kind === 'cantor' || this.kind === 'crystal' || this.kind === 'forge' || this.kind === 'crypt') {
+    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald' || this.kind === 'cantor' || this.kind === 'crystal' || this.kind === 'forge' || this.kind === 'crypt' || this.kind === 'boss') {
       // Heavy walkers: brute slam and warden slam / lunge share one rig.
       const isBrute = this.kind === 'brute';
       const rate = isBrute ? 4.8 : 6.4;

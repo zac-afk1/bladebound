@@ -12,7 +12,8 @@ import LEVEL3 from './levels/level3.js';
 import LEVEL4 from './levels/level4.js';
 import LEVEL5 from './levels/level5.js';
 import LEVEL6 from './levels/level6.js';
-import { getTheme, buildBoneDecor, buildOssuaryDecor, buildCrystalDecor, buildEmberDecor, buildCryptDecor } from './level-themes.js';
+import LEVEL7 from './levels/level7.js';
+import { getTheme, buildBoneDecor, buildOssuaryDecor, buildCrystalDecor, buildEmberDecor, buildCryptDecor, buildThroneDecor } from './level-themes.js';
 
 export const TILE = 2.0;
 export const WALL_HEIGHT = 3.8;
@@ -20,7 +21,7 @@ export const WALL_HEIGHT = 3.8;
 export const ROOMS = [];
 export const CORRIDORS = [];
 
-const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2, 'ossuary': LEVEL3, 'crystal-hollow': LEVEL4, 'ember-forge': LEVEL5, 'wardens-crypt': LEVEL6 };
+const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2, 'ossuary': LEVEL3, 'crystal-hollow': LEVEL4, 'ember-forge': LEVEL5, 'wardens-crypt': LEVEL6, 'throne-of-ash': LEVEL7 };
 const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', 'L', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 // Walls, pillars and hazards (pits, crevasses, lava) all block walking.
 const SOLID = new Set(['#', 'P', '~']);
@@ -597,6 +598,9 @@ function buildStatic() {
   }
   else if (theme.decor === 'crypt') {
     buildCryptDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
+  }
+  else if (theme.decor === 'throne') {
+    buildThroneDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
   }
   buildWalls(staticGroup);
   walked = new Uint8Array(cols * rows);
