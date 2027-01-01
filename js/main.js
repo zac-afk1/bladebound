@@ -384,6 +384,27 @@ if (portrait) _target.z -= 0.55;
 else _target.z += -2.2 + Math.sin(performance.now() * 0.00024) * 0.2;
 }
 _desired.copy(_target).addScaledVector(CAM_DIR, dist);
+if (mode === 'playing') {
+// Keep the camera inside the room. Near a map edge the view pulls in along the same
+// line instead of sitting behind the wall, so no wall top blocks the hero.
+const cb = world.getCamBounds && world.getCamBounds();
+if (cb) {
+const dx = CAM_DIR.x * dist, dz = CAM_DIR.z * dist;
+let k = 1;
+if (dx > 0.001) k = Math.min(k, (cb.maxX - _target.x) / dx);
+else if (dx < -0.001) k = Math.min(k, (cb.minX - _target.x) / dx);
+if (dz > 0.001) k = Math.min(k, (cb.maxZ - _target.z) / dz);
+else if (dz < -0.001) k = Math.min(k, (cb.minZ - _target.z) / dz);
+k = Math.max(0.05, Math.min(1, k));
+if (k < 1) {
+// Slide back along the view line to the edge and keep the camera height, so the
+// view still looks down over the hall ahead instead of into the wall top. Then
+// aim a little further up the hall, so the wall behind the hero stays off screen.
+_desired.set(_target.x + dx * k, _desired.y, _target.z + dz * k);
+_target.z -= (1 - k) * 5.0;
+}
+}
+}
 if (snap) {
 camPos.copy(_desired);
 camLook.copy(_target);
@@ -914,12 +935,13 @@ saveNow();
 shell.tick(state);
 }
 
-/** Start one level of the Ember Gate list. The Hall of Bones needs the Ashen Gate cleared. */
+/** Start one level of the Ember Gate list. Each level needs the one before it cleared. */
 function startLevel(id) {
-const openIds = ['ashen-gate', 'hall-of-bones'];
+const openIds = ['ashen-gate', 'hall-of-bones', 'ossuary'];
 if (!openIds.includes(id)) return;
 const cleared = (state.progress && Array.isArray(state.progress.cleared)) ? state.progress.cleared : [];
 if (id === 'hall-of-bones' && !cleared.includes('ashen-gate')) return;
+if (id === 'ossuary' && !cleared.includes('hall-of-bones')) return;
 if (charWindow.isOpen()) charWindow.close();
 hubUI.close();
 hubUI.setHubVisible(false);

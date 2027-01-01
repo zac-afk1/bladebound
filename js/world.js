@@ -8,7 +8,8 @@ import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
 import LEVEL from './levels/level1.js';
 import LEVEL2 from './levels/level2.js';
-import { getTheme, buildBoneDecor } from './level-themes.js';
+import LEVEL3 from './levels/level3.js';
+import { getTheme, buildBoneDecor, buildOssuaryDecor } from './level-themes.js';
 
 export const TILE = 2.0;
 export const WALL_HEIGHT = 3.8;
@@ -16,7 +17,7 @@ export const WALL_HEIGHT = 3.8;
 export const ROOMS = [];
 export const CORRIDORS = [];
 
-const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2 };
+const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2, 'ossuary': LEVEL3 };
 const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', 'L', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 const SOLID = new Set(['#', 'P']);
 
@@ -26,6 +27,7 @@ let cols = 0;
 let rows = 0;
 let halfW = 0;
 let halfD = 0;
+let camBounds = null;
 let scene = null;
 let staticGroup = null;
 let propGroup = null;
@@ -180,15 +182,20 @@ function buildChasms(group) {
     const sx = q.w * TILE, sz = q.h * TILE;
     const x = centerX(q.c) - TILE / 2 + sx / 2;
     const z = centerZ(q.r) - TILE / 2 + sz / 2;
+    // Rim shadow first, then the deep floor of the pit inside it. Each theme sets the
+    // heights and the inset, so a pit can read as a deep dark hole (bones, ossuary).
+    const rimY = theme.chasmRimY ?? -0.02;
+    const deepY = theme.chasmY ?? 0.09;
+    const inset = theme.chasmInset ?? 0.5;
     const dip = new THREE.Mesh(plane, lip);
     dip.rotation.x = -Math.PI / 2;
     dip.scale.set(sx + 0.06, sz + 0.06, 1);
-    dip.position.set(x, -0.02, z);
+    dip.position.set(x, rimY, z);
     group.add(dip);
     const sheen = new THREE.Mesh(plane, water);
     sheen.rotation.x = -Math.PI / 2;
-    sheen.scale.set(sx - 0.5, sz - 0.5, 1);
-    sheen.position.set(x, 0.09, z);
+    sheen.scale.set(sx - inset, sz - inset, 1);
+    sheen.position.set(x, deepY, z);
     group.add(sheen);
   }
 }
@@ -552,12 +559,32 @@ function buildStatic() {
   halfW = cols * TILE / 2;
   halfD = rows * TILE / 2;
   theme = getTheme(level.theme);
+  // Camera walk area: the open floor tiles plus a small margin, used to keep the
+  // gameplay camera out of the wall tops at the edge of the map.
+  camBounds = null;
+  let minC = cols, maxC = -1, minR = rows, maxR = -1;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!WALKABLE.has(level.tiles[r][c])) continue;
+      if (c < minC) minC = c;
+      if (c > maxC) maxC = c;
+      if (r < minR) minR = r;
+      if (r > maxR) maxR = r;
+    }
+  }
+  if (maxC >= 0) {
+    camBounds = { minX: centerX(minC) - 0.55, maxX: centerX(maxC) + 0.55, minZ: centerZ(minR) - 0.55, maxZ: centerZ(maxR) + 0.55 };
+  }
   if (staticGroup) scene.remove(staticGroup);
   staticGroup = new THREE.Group();
   staticGroup.name = 'dungeon-static';
   scene.add(staticGroup);
   buildFloor(staticGroup);
   if (theme.decor === 'bones') buildBoneDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
+  else if (theme.decor === 'ossuary') {
+    buildBoneDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
+    buildOssuaryDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
+  }
   buildWalls(staticGroup);
   walked = new Uint8Array(cols * rows);
 }
@@ -589,6 +616,9 @@ export function getActiveColliders() { return colliders; }
 export function getBreakables() { return breakables; }
 export function getOpenedChests() { return [...openedChests]; }
 export function syncOpenedChests(ids = []) { openedChests = new Set(ids.map(Number)); }
+
+/** Open floor box for the gameplay camera (keeps it off the wall tops at the map edge). */
+export function getCamBounds() { return camBounds; }
 
 export function getInfo() {
   const start = findTile('S') || { x: 0, z: 0 };

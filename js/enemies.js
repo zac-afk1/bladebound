@@ -67,6 +67,16 @@ export const ENEMY_TYPES = {
     slam: { radius: 3.2, damage: 26 }, ringRadius: 3.2, ringColor: 0xff8a3c,
     scale: 1.22, tint: 0xff9a6a,
   },
+  // Level 3 boss: a hex chanter in a pale frost coat, grown tall and tough.
+  // One slow ground slam: it gathers cold for a long, telegraphed wind-up (the warning
+  // ring is the danger zone), then lets the cold burst out all around it.
+  cantor: {
+    kind: 'cantor', name: 'The Pale Cantor', hp: 290, speed: 1.75, damage: 28, range: 2.8, radius: 1.0,
+    aggro: 22, xp: 170, windup: 1.25, recover: 1.2, cooldown: 1.05, gold: [40, 54], gearChance: 1,
+    burst: 0xbfe8ff, hover: 0, knockScale: 0.05, miniBoss: true, staggerResist: true,
+    slam: { radius: 3.4, damage: 28 }, ringRadius: 3.4, ringColor: 0x8fe0ff,
+    scale: 1.45, tint: 0xbfe4ff, tintGlow: 0x1c4a66,
+  },
   boss: {
     kind: 'boss', name: 'The Hollow King', hp: 190, speed: 2.15, damage: 14, range: 2.45, radius: 0.9,
     aggro: 20, xp: 120, windup: 0.62, recover: 0.95, cooldown: 0.62, gold: [32, 42], gearChance: 1,
@@ -161,6 +171,7 @@ export class Enemy {
     const tint = this.def.tint;
     if (!tint || !root) return;
     const col = new THREE.Color(tint);
+    const glow = this.def.tintGlow || 0x6a2410;
     const seen = new Map();
     const out = [];
     root.traverse((o) => {
@@ -170,7 +181,7 @@ export class Enemy {
         if (c) return c;
         c = m.clone();
         if (c.color) c.color.multiply(col);
-        if (c.emissive) { c.emissive.setHex(0x6a2410); c.emissiveIntensity = Math.max(c.emissiveIntensity || 0, 0.4); }
+        if (c.emissive) { c.emissive.setHex(glow); c.emissiveIntensity = Math.max(c.emissiveIntensity || 0, 0.4); }
         c.userData.baseEmissive = c.emissive ? c.emissive.getHex() : 0;
         c.userData.baseEmissiveIntensity = c.emissiveIntensity !== undefined ? c.emissiveIntensity : 1;
         seen.set(m, c);
@@ -671,7 +682,7 @@ export class Enemy {
         m.position.set(Math.cos(a) * m.userData.radius, m.userData.baseY + Math.sin(a * 1.7) * 0.16, Math.sin(a) * m.userData.radius);
       }
       this.root.position.y = y;
-    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald') {
+    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald' || this.kind === 'cantor') {
       // Heavy walkers: brute slam and warden slam / lunge share one rig.
       const isBrute = this.kind === 'brute';
       const rate = isBrute ? 4.8 : 6.4;

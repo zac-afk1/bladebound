@@ -49,6 +49,11 @@ const ROSTER = {
     file: 'skeleton_golem.glb', height: 2.3, shadow: true, shared: true,
     clips: { idle: ['Idle_A'], walk: ['Walking_A'], run: ['Running_A'], attack: ['Throw', 'Interact'], hit: ['Hit_B', 'Hit_A'], death: ['Death_B', 'Death_A'] },
   },
+  // The Pale Cantor is the Hex Chanter model (skeleton mage) recoloured and scaled up.
+  cantor: {
+    file: 'skeleton_mage.glb', height: 1.95, shadow: true, shared: true,
+    clips: { idle: ['Idle_B', 'Idle_A'], walk: ['Walking_A'], run: ['Walking_A'], attack: ['Throw', 'Interact'], hit: ['Hit_A'], death: ['Death_A'] },
+  },
   boss: {
     file: 'necromancer.glb', height: 2.4, shadow: true, shared: true,
     clips: { idle: ['Idle_B', 'Idle_A'], walk: ['Walking_A'], run: ['Running_A'], attack: ['Throw', 'Interact'], hit: ['Hit_A'], death: ['Death_A'] },
