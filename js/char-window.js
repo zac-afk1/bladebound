@@ -9,11 +9,16 @@ import { MAX_BAG, equipFromBag, salvageFromBag } from './inventory.js';
 import { createCharSheet } from './char-sheet.js';
 import { createInvGrid } from './inv-grid.js';
 import { mountPortrait } from './portrait.js';
+import { createSkillTree } from './skill-tree.js';
+import { CLASS_TREE_IDS, availablePoints, sanitizeTree } from './skills.js';
+import { ensureTrees } from './skills-wiring.js';
 
 const SLOTS = ['weapon', 'armour', 'helm', 'ring'];
+const TAB_ORDER = ['char', 'inventory', 'skills'];
 const TAB_ALIASES = {
   character: 'char', char: 'char',
   inventory: 'inventory', inv: 'inventory', bag: 'inventory',
+  skills: 'skills', skill: 'skills', tree: 'skills',
 };
 
 function normTab(value) {
@@ -40,6 +45,34 @@ export function createCharWindow(options = {}) {
   const onClose = typeof options.onClose === 'function' ? options.onClose : null;
   const onChange = typeof options.onChange === 'function' ? options.onChange : null;
 
+  // The Skills tab is built here when the page markup does not have it yet.
+  function ensureSkillsDom() {
+    if (root.querySelector('[data-cw-tab="skills"]')) return;
+    const tabs = root.querySelector('.cw-tabs');
+    const body = root.querySelector('.cw-body');
+    if (!tabs || !body) return;
+    const btn = document.createElement('button');
+    btn.id = 'cw-tab-skills';
+    btn.type = 'button';
+    btn.className = 'cw-tab';
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', 'false');
+    btn.setAttribute('aria-controls', 'cw-panel-skills');
+    btn.setAttribute('data-cw-tab', 'skills');
+    btn.tabIndex = -1;
+    btn.innerHTML = 'Skills <span id="cw-skill-pts" class="cw-tab-count is-zero">0</span>';
+    tabs.appendChild(btn);
+    const panel = document.createElement('section');
+    panel.id = 'cw-panel-skills';
+    panel.className = 'cw-panel cw-panel-skills';
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', 'cw-tab-skills');
+    panel.hidden = true;
+    panel.innerHTML = '<div id="cw-skills-mount" class="cw-skills-mount"></div>';
+    body.appendChild(panel);
+  }
+  ensureSkillsDom();
+
   const byId = (id) => root.querySelector(`#${id}`);
   const els = {
     title: byId('cw-title'),
@@ -53,20 +86,25 @@ export function createCharWindow(options = {}) {
     tabList: root.querySelector('.cw-tabs'),
     panelChar: byId('cw-panel-char'),
     panelInv: byId('cw-panel-inv'),
+    panelSkills: byId('cw-panel-skills'),
     sheetMount: byId('cw-sheet-mount'),
     invMount: byId('cw-inv-mount'),
+    skillsMount: byId('cw-skills-mount'),
+    skillsPoints: byId('cw-skill-pts'),
     worn: byId('cw-worn'),
   };
 
   const tabButtons = {
     char: els.tabs.find((btn) => btn.getAttribute('data-cw-tab') === 'char') || null,
     inventory: els.tabs.find((btn) => btn.getAttribute('data-cw-tab') === 'inventory') || null,
+    skills: els.tabs.find((btn) => btn.getAttribute('data-cw-tab') === 'skills') || null,
   };
 
   let isOpen = false;
   let sheet = null;
   let grid = null;
   let portrait = null;
+  let skillsTree = null;
   let piecesMounted = false;
   let state = null;
   let player = null;
@@ -143,6 +181,9 @@ export function createCharWindow(options = {}) {
   function destroyPieces() {
     if (!piecesMounted) return;
     piecesMounted = false;
+    try { if (skillsTree && typeof skillsTree.destroy === 'function') skillsTree.destroy(); } catch (err) { /* ignore */ }
+    skillsTree = null;
+    if (els.skillsMount) els.skillsMount.replaceChildren();
     try { if (portrait && typeof portrait.destroy === 'function') portrait.destroy(); } catch (err) { /* ignore */ }
     portrait = null;
     try { if (sheet && typeof sheet.destroy === 'function') sheet.destroy(); } catch (err) { /* ignore */ }
@@ -151,6 +192,68 @@ export function createCharWindow(options = {}) {
     grid = null;
     if (els.invMount) els.invMount.replaceChildren();
     if (els.sheetMount) els.sheetMount.replaceChildren();
+  }
+
+  // ------------------------------------------------------------ skills tab (js/skill-tree.js)
+
+  function currentClassId() {
+    return classInfo().id;
+  }
+
+  function levelNow() {
+    return state && Number.isFinite(Number(state.level)) ? Math.max(1, Math.round(Number(state.level))) : 1;
+  }
+
+  /** Saved tree state for one class; never null. */
+  function treeForClass(classId) {
+    if (!state) return {};
+    state.trees = ensureTrees(state);
+    return state.trees[classId] || {};
+  }
+
+  /** The class tab the widget is showing (the user can switch class tabs inside it). */
+  function activeTreeClass() {
+    const id = skillsTree && skillsTree.el ? (() => {
+      const tab = skillsTree.el.querySelector('.bst-tab.is-active');
+      return tab ? tab.getAttribute('data-bst-class') : '';
+    })() : '';
+    return CLASS_TREE_IDS.includes(id) ? id : currentClassId();
+  }
+
+  function mountSkills() {
+    if (skillsTree || !els.skillsMount) return;
+    try {
+      skillsTree = createSkillTree(els.skillsMount, {
+        classId: currentClassId(),
+        level: levelNow(),
+        treeState: treeForClass(currentClassId()),
+        onChange: onTreeChange,
+      });
+    } catch (err) {
+      console.error('[char-window] skill tree failed to mount:', err);
+      skillsTree = null;
+    }
+  }
+
+  function paintSkillsTree() {
+    if (!skillsTree) return;
+    const cid = currentClassId();
+    skillsTree.render({ classId: cid, level: levelNow(), treeState: treeForClass(cid) });
+  }
+
+  /** Unlock or Reset in the widget: store, re-apply stats, save and repaint. */
+  function onTreeChange(next) {
+    if (!state) return;
+    state.trees = ensureTrees(state);
+    const cid = activeTreeClass();
+    state.trees[cid] = sanitizeTree(next, levelNow());
+    if (cid === currentClassId() && player && typeof player.recalcStats === 'function') {
+      try { player.recalcStats(true); } catch (err) {
+        console.error('[char-window] stat refresh after skill change failed:', err);
+      }
+    }
+    render();
+    notifyChange('skills', { classId: cid });
   }
 
   // ------------------------------------------------------------ the real bag button
@@ -185,6 +288,12 @@ export function createCharWindow(options = {}) {
     if (els.level) els.level.textContent = `Level ${level}`;
     if (els.gold) els.gold.textContent = String(gold);
     if (els.bagCount) els.bagCount.textContent = `${bagItems().length} / ${MAX_BAG}`;
+    if (els.skillsPoints) {
+      const trees = state ? ensureTrees(state) : null;
+      const pts = trees ? availablePoints(trees[cls.id] || {}, level) : 0;
+      els.skillsPoints.textContent = String(pts);
+      els.skillsPoints.classList.toggle('is-zero', pts <= 0);
+    }
   }
 
   function paintWorn() {
@@ -220,6 +329,7 @@ export function createCharWindow(options = {}) {
     }
     if (els.panelChar) els.panelChar.hidden = tab !== 'char';
     if (els.panelInv) els.panelInv.hidden = tab !== 'inventory';
+    if (els.panelSkills) els.panelSkills.hidden = tab !== 'skills';
   }
 
   function focusGrid() {
@@ -299,6 +409,10 @@ export function createCharWindow(options = {}) {
       render();
       if (tab === 'inventory') {
         if (opts.focusGrid !== false) focusGrid();
+      } else if (tab === 'skills') {
+        mountSkills();
+        paintSkillsTree();
+        if (opts.focusTab) focusTab();
       } else if (opts.focusTab) {
         focusTab();
       }
@@ -333,7 +447,12 @@ export function createCharWindow(options = {}) {
       }
     }
     render();
-    if (tab === 'inventory') focusGrid(); else focusTab();
+    if (tab === 'skills') {
+      mountSkills();
+      paintSkillsTree();
+      if (document.activeElement === document.body) focusTab();
+    } else if (tab === 'inventory') focusGrid();
+    else focusTab();
     return true;
   }
 
@@ -372,20 +491,22 @@ export function createCharWindow(options = {}) {
     const btn = event.target && event.target.closest ? event.target.closest('[data-cw-tab]') : null;
     if (!btn || !root.contains(btn)) return;
     const next = normTab(btn.getAttribute('data-cw-tab'));
-    setTab(next, { focusGrid: next === 'inventory' });
+    setTab(next, { focusGrid: next === 'inventory', focusTab: next === 'skills' });
   }
 
   function onTabListKeyDown(event) {
     if (!isOpen) return;
     const target = event.target;
-    if (target !== tabButtons.char && target !== tabButtons.inventory) return;
+    if (target !== tabButtons.char && target !== tabButtons.inventory && target !== tabButtons.skills) return;
     let next = null;
+    const at = TAB_ORDER.indexOf(tab);
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      next = tab === 'char' ? 'inventory' : 'char';
+      const step = event.key === 'ArrowRight' ? 1 : -1;
+      next = TAB_ORDER[(at + step + TAB_ORDER.length) % TAB_ORDER.length];
     } else if (event.key === 'Home') {
       next = 'char';
     } else if (event.key === 'End') {
-      next = 'inventory';
+      next = 'skills';
     }
     if (!next) return;
     event.preventDefault();
@@ -401,9 +522,12 @@ export function createCharWindow(options = {}) {
     let next = null;
     if (event.code === 'Digit1' || event.code === 'Numpad1') next = 'char';
     else if (event.code === 'Digit2' || event.code === 'Numpad2') next = 'inventory';
+    else if (event.code === 'Digit3' || event.code === 'Numpad3') next = 'skills';
     if (!next) return;
     event.preventDefault();
-    setTab(next, next === 'char' ? { focusTab: true } : { focusGrid: true });
+    event.stopPropagation();
+    if (next === 'skills') setTab(next, { focusTab: true });
+    else setTab(next, next === 'char' ? { focusTab: true } : { focusGrid: true });
   }
 
   if (els.close) els.close.addEventListener('click', onCloseClick);
