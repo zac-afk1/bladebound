@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bladebound — Skill tree preview</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./js/vendor/three.module.js",
+        "three/addons": "./js/vendor/"
+      }
+    }
+  </script>
+  <link id="skill-tree-css" rel="stylesheet" href="./css/skill-tree.css">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #07090f; color: #f4efe4; overflow: hidden; }
+    body {
+      font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      font-size: 13px;
+      -webkit-text-size-adjust: 100%;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #preview { display: flex; flex-direction: column; width: 100%; height: 100dvh; min-height: 0; }
+    #bar {
+      flex: none;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px 6px;
+      padding: 6px 10px calc(6px + env(safe-area-inset-top, 0px));
+      background: linear-gradient(180deg, #14151c, #0b0c12);
+      border-bottom: 1px solid rgba(200, 150, 62, 0.4);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      position: relative;
+      z-index: 5;
+    }
+    #bar .grp { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    #bar .lbl {
+      font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+      font-variant: small-caps;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: #c8963e;
+      margin-right: 2px;
+    }
+    #bar button {
+      min-height: 32px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(36, 38, 52, 0.92);
+      color: #e9e6dd;
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      touch-action: manipulation;
+      white-space: nowrap;
+    }
+    #bar button.is-on {
+      color: #1b1206;
+      background: linear-gradient(180deg, #ffd98a, #d9993a);
+      border-color: #ffe3a3;
+    }
+    #bar button:active { transform: scale(0.96); }
+    #points {
+      display: inline-flex;
+      align-items: center;
+      min-height: 32px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(200, 150, 62, 0.42);
+      background: rgba(0, 0, 0, 0.38);
+      color: #ffe3a3;
+      font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    #state {
+      flex: 1 1 240px;
+      min-width: 0;
+      padding: 5px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(0, 0, 0, 0.4);
+      font: 600 10.5px/1.4 ui-monospace, Menlo, Consolas, monospace;
+      color: #bfe3ff;
+      white-space: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: thin;
+    }
+    #window-wrap {
+      flex: 1 1 auto;
+      min-height: 0;
+      min-width: 0;
+      display: flex;
+      justify-content: center;
+      padding: 0;
+    }
+    #tree-mount {
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+    }
+    @media (min-width: 761px) {
+      #window-wrap { padding: 14px 16px; align-items: center; }
+      #tree-mount { width: min(1000px, 100%); height: min(620px, 100%); }
+    }
+  </style>
+</head>
+<body>
+  <div id="preview">
+    <div id="bar">
+      <span class="lbl">Level</span>
+      <div class="grp" id="level-btns">
+        <button type="button" data-level="1">1</button>
+        <button type="button" data-level="5" class="is-on">5</button>
+        <button type="button" data-level="10">10</button>
+      </div>
+      <div id="points" aria-live="polite">Points: 0 of 0</div>
+      <div id="state" aria-label="treeState JSON">state: {}</div>
+    </div>
+    <div id="window-wrap">
+      <div id="tree-mount"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { createSkillTree } from './js/skill-tree.js';
+    import { CLASS_TREE_IDS, totalPoints, availablePoints, sanitizeTree } from './js/skills.js';
+
+    const mount = document.getElementById('tree-mount');
+    const pointsEl = document.getElementById('points');
+    const stateEl = document.getElementById('state');
+    const levelBtns = Array.from(document.querySelectorAll('#level-btns button'));
+
+    let currentClass = 'warrior';
+    let level = 5;
+    const states = { warrior: {}, rogue: {}, mage: {}, cleric: {} };
+
+    const widget = createSkillTree(mount, {
+      classId: currentClass,
+      level,
+      treeState: states[currentClass],
+      onChange(nextTreeState) {
+        const cls = activeClass();
+        states[cls] = nextTreeState && typeof nextTreeState === 'object' ? nextTreeState : {};
+        paint();
+      },
+    });
+
+    function activeClass() {
+      const tab = mount.querySelector('.bst-tab.is-active');
+      const id = tab ? tab.getAttribute('data-bst-class') : '';
+      return CLASS_TREE_IDS.includes(id) ? id : currentClass;
+    }
+
+    function paint() {
+      pointsEl.textContent = `Points: ${availablePoints(states[currentClass], level)} of ${totalPoints(level)}`;
+      stateEl.textContent = `state: ${JSON.stringify(states[currentClass] || {})}`;
+    }
+
+    // The widget owns its class tabs. When a tab is picked (click or arrow keys), feed
+    // the tree state for that class back into the widget.
+    function syncFromTabs() {
+      const tab = mount.querySelector('.bst-tab.is-active');
+      const next = tab ? tab.getAttribute('data-bst-class') : '';
+      if (!CLASS_TREE_IDS.includes(next) || next === currentClass) return;
+      currentClass = next;
+      widget.render({ classId: currentClass, level, treeState: states[currentClass] });
+      paint();
+    }
+    mount.addEventListener('click', (event) => {
+      const tab = event.target && event.target.closest ? event.target.closest('.bst-tab') : null;
+      if (tab) syncFromTabs();
+    });
+    mount.addEventListener('keydown', (event) => {
+      const tab = event.target && event.target.closest ? event.target.closest('.bst-tab') : null;
+      if (!tab) return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End') syncFromTabs();
+    });
+
+    levelBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = Math.floor(Number(btn.dataset.level));
+        if (!Number.isFinite(next) || next < 1) return;
+        level = next;
+        levelBtns.forEach((b) => b.classList.toggle('is-on', b === btn));
+        for (const cid of CLASS_TREE_IDS) states[cid] = sanitizeTree(states[cid], level);
+        widget.render({ classId: currentClass, level, treeState: states[currentClass] });
+        paint();
+      });
+    });
+
+    paint();
+  </script>
+</body>
+</html>
