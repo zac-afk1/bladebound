@@ -3,6 +3,7 @@
 
 import { ensureState } from './inventory.js';
 import { xpNeeded } from './player.js';
+import { STORY } from './story.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -30,6 +31,7 @@ export class UI {
       newGame: el('btn-new'), continueGame: el('btn-continue'),
       resume: el('btn-resume'), startOver: el('btn-start-over'), retry: el('btn-retry'),
       keepPlaying: el('btn-keep-playing'), victoryNew: el('btn-victory-new'),
+      clearedTitle: el('btn-level-clear-title'),
       bag: el('bag-btn'), pause: el('pause-btn'),
       attack: el('attack-btn'), dodge: el('dodge-btn'), joystick: el('joystick'),
       joystickKnob: el('joystick-knob'), confirmOk: el('confirm-ok'), confirmCancel: el('confirm-cancel'),
@@ -37,6 +39,7 @@ export class UI {
     this.screens = {
       title: el('title-screen'), hud: el('hud'), pause: el('pause-screen'),
       death: el('death-screen'), victory: el('victory-screen'),
+      cleared: el('level-clear-screen'),
       confirm: el('confirm-screen'),
     };
     this.els = {
@@ -44,6 +47,8 @@ export class UI {
       hpMeter: document.querySelector('.hp-meter'), xpMeter: document.querySelector('.xp-meter'),
       gold: el('gold-value'), bagCount: el('bag-count'), roomKicker: el('room-kicker'),
       roomName: el('room-name'), objective: el('objective'),
+      keyState: el('key-state'), beaconState: el('beacon-state'),
+      clearedSummary: el('level-clear-summary'),
       bossBar: el('boss-bar'), bossName: el('boss-name'), bossHpText: el('boss-hp-text'), bossFill: el('boss-fill'),
       toastStack: el('toast-stack'), floatLayer: el('float-layer'),
       hitVignette: el('hit-vignette'), lowHpVignette: el('low-hp-vignette'),
@@ -120,6 +125,7 @@ export class UI {
     setVisible(this.screens.pause, false);
     setVisible(this.screens.death, false);
     setVisible(this.screens.victory, false);
+    setVisible(this.screens.cleared, false);
     setVisible(this.screens.confirm, false);
     this._confirmCb = null;
     this._bossShown = false;
@@ -155,6 +161,17 @@ export class UI {
     }
   }
 
+  /** The "Level cleared" card shown after walking into the open exit gate. */
+  showCleared(visible, summary = '') {
+    if (visible) {
+      this.els.clearedSummary.textContent = summary || STORY.level1.clearedSummary;
+      setVisible(this.screens.cleared, true);
+      this.buttons.clearedTitle.focus({ preventScroll: true });
+    } else {
+      setVisible(this.screens.cleared, false);
+    }
+  }
+
   // ------------------------------------------------------------ confirm
   showConfirm({ title, text, confirmLabel = 'Confirm', tone = 'danger', onConfirm }) {
     this.els.confirmTitle.textContent = title;
@@ -177,15 +194,21 @@ export class UI {
   }
 
   // ------------------------------------------------------------ HUD
-  setRoom(roomDef) {
-    this.els.roomKicker.textContent = `Emberdeep · Room ${roomDef.numeral}`;
-    this.els.roomName.textContent = roomDef.name;
+  /** Level name and kicker. No room counter: the map is one place. */
+  setLevel(level) {
+    const L = STORY[level && level.storyKey ? level.storyKey : 'level1'] || STORY.level1;
+    this.els.roomKicker.textContent = STORY.world;
+    this.els.roomName.textContent = (level && level.name) || L.title;
+    this._levelStory = L;
   }
 
   _objective(state) {
-    if (state.flags.bossDefeated) return 'The Hollow King has fallen';
-    if (state.room === 5) return 'Slay the Hollow King';
-    return 'Descend to the Throne of Ash';
+    const L = this._levelStory || STORY.level1;
+    const f = state.flags || {};
+    if (f.beaconLit) return L.goalLit;
+    if (f.wardenDefeated) return L.goalWarden;
+    if (f.keyHeld) return L.goalKey;
+    return L.goal;
   }
 
   /** Call every frame; only changed values touch the DOM. */
@@ -225,6 +248,18 @@ export class UI {
     }
     const objective = this._objective(state);
     if (c.objective !== objective) { c.objective = objective; this.els.objective.textContent = objective; }
+    const L = this._levelStory || STORY.level1;
+    const f = state.flags || {};
+    if (c.keyHeld !== !!f.keyHeld) {
+      c.keyHeld = !!f.keyHeld;
+      this.els.keyState.textContent = f.keyHeld ? L.keyHeld : L.keyMissing;
+      this.els.keyState.classList.toggle('is-on', !!f.keyHeld);
+    }
+    if (c.beaconLit !== !!f.beaconLit) {
+      c.beaconLit = !!f.beaconLit;
+      this.els.beaconState.textContent = f.beaconLit ? L.beaconLit : L.beaconDark;
+      this.els.beaconState.classList.toggle('is-lit', !!f.beaconLit);
+    }
 
     const low = hp > 0 && hpPct < 30;
     if (low !== this._lowHp) {
