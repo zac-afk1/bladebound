@@ -6,6 +6,7 @@
 //   B  beacon          D  locked door     K  the level key   1-7  enemy spawn groups
 //   W  the Warden      C  chest           T  torch (floor tile, torch on the wall beside it)
 //   P  pillar          ~  chasm (not walkable, the bridge hall walkway runs between)
+//   L  lore tablet (floor tile, a small stone tablet stands on it; read with E)
 //
 // Route, south to north:
 //   entry hall (S) -> torch gallery -> west key room (K) or east crypt loop (chest, guards)
@@ -21,7 +22,7 @@ export default {
   tiles: [
     '##################E###################',
     '###########................###########',
-    '###########................###########',
+    '###########..L.............###########',
     '###########.......B........###########',
     '###########...7..........C.###########',
     '###########................###########',
@@ -40,7 +41,7 @@ export default {
     '##########....~~~.5.~~~.....##########',
     '##########.T..~~~...~~~...T.##########',
     '##########....~~~...~~~.....##########',
-    '##########................C.##########',
+    '##########L...............C.##########',
     '##################D###################',
     '########..T...T.......T...T...########',
     '########....P...P.....P...P...########',
@@ -49,7 +50,7 @@ export default {
     '#T......#########...############.2.C.#',
     '#..K.4........1......................#',
     '#.......###T......S.....T#######.....#',
-    '###########..............#############',
+    '###########..L...........#############',
     '######################################',
   ],
   groups: {
@@ -67,6 +68,13 @@ export default {
     { id: 1, loot: { gold: 18, gear: 'uncommon' } },
     { id: 2, loot: { gold: 22, gear: 'rare' } },
     { id: 3, loot: { gold: 15, gear: 'uncommon' } },
+  ],
+  // Lore tablets: one per room area. Text lives in STORY.tablets (js/story.js).
+  // rot 0 faces south (+z), Math.PI faces north. All three sit off the main lane.
+  tablets: [
+    { id: 'entry', col: 13, row: 30, rot: Math.PI },
+    { id: 'bridge', col: 11, row: 21, rot: 0 },
+    { id: 'beacon', col: 13, row: 2, rot: 0 },
   ],
   lighting: { hemi: 1.5, sun: 2.4, fogNear: 26, fogFar: 58, ambient: 0x1a2030 },
   theme: 'ashen',
