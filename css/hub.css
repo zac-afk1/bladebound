@@ -1,0 +1,511 @@
+/* Bladebound hub: Hearthhold. Opening card, hub prompt and the merchant panels. */
+
+/* In the hub the level HUD parts are hidden; the hero card, gold, satchel, pause and joystick stay. */
+body.mode-hub #hud .room-plaque,
+body.mode-hub #hud .minimap,
+body.mode-hub #hud .action-buttons,
+body.mode-hub #hud .boss-bar,
+body.mode-hub #hud .side-panel,
+body.mode-hub #desktop-hints { display: none !important; }
+
+.hub-ui {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  font-family: var(--font-ui);
+}
+
+.hub-top {
+  position: absolute;
+  left: 50%;
+  top: calc(16px + var(--safe-top));
+  transform: translateX(-50%);
+  max-width: min(380px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  padding: 6px 14px 7px;
+  border-radius: 12px;
+  border: 1px solid rgba(200, 150, 62, 0.45);
+  background: rgba(8, 11, 19, 0.74);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 227, 163, 0.08);
+}
+
+.hub-kicker {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #e0b25a;
+}
+
+.hub-goal {
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: #e6dcc8;
+}
+
+.hub-ui.is-dim .hub-top { opacity: 0.35; }
+
+.hub-talk {
+  position: absolute;
+  left: 50%;
+  bottom: calc(172px + var(--safe-bottom));
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  min-height: 42px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 211, 90, 0.62);
+  background: rgba(22, 17, 10, 0.9);
+  color: #ffe3a3;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+.hub-talk:active { transform: translateX(-50%) scale(0.97); }
+
+.hub-talk kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 227, 163, 0.45);
+  background: rgba(255, 227, 163, 0.12);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffe3a3;
+}
+
+@media (pointer: coarse) {
+  .hub-talk kbd { display: none; }
+}
+
+/* Phones and tablets: the hub title sits under the hero card, on the left. */
+@media (max-width: 900px) {
+  .hub-top {
+    left: calc(8px + var(--safe-left));
+    top: calc(68px + var(--safe-top));
+    transform: none;
+    align-items: flex-start;
+    text-align: left;
+    max-width: min(300px, calc(100vw - 16px - var(--safe-left) - var(--safe-right)));
+  }
+}
+
+/* ---------------------------------------------------------------- opening card */
+.hub-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  background: radial-gradient(circle at 50% 28%, #1c2846 0%, #0a1024 46%, #04060d 100%);
+  cursor: pointer;
+  font-family: var(--font-ui);
+}
+
+.hub-intro.is-hidden,
+.hub-panel.is-hidden,
+.hub-ui.is-hidden,
+.hub-talk.is-hidden { display: none !important; }
+
+.intro-inner {
+  width: min(520px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 6px;
+}
+
+.intro-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #e0b25a;
+}
+
+.intro-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-variant: small-caps;
+  letter-spacing: 0.03em;
+  color: #f7edd6;
+  text-shadow: 0 3px 16px rgba(255, 170, 70, 0.28);
+}
+
+.intro-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 6px;
+}
+
+.intro-line {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: #ddd3bf;
+}
+
+.intro-hint {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: #8d8778;
+}
+
+@media (max-height: 480px) {
+  .intro-title { font-size: 24px; }
+  .intro-line { font-size: 13px; }
+  .intro-inner { gap: 6px; }
+  .intro-lines { margin: 0; }
+  #btn-intro-go { padding-top: 9px; padding-bottom: 9px; min-height: 40px; }
+}
+
+/* ---------------------------------------------------------------- panels */
+.hub-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(10px + var(--safe-top)) calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left));
+  font-family: var(--font-ui);
+}
+
+.hub-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 7, 14, 0.74);
+}
+
+.hub-card {
+  position: relative;
+  width: min(540px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid rgba(200, 150, 62, 0.5);
+  background: linear-gradient(180deg, #161d30 0%, #0c1120 100%);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 227, 163, 0.08);
+  overflow: hidden;
+}
+
+.hub-card-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 8px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hub-card-ident { min-width: 0; }
+
+.hub-panel-role {
+  display: block;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #e0b25a;
+}
+
+.hub-panel-title {
+  margin: 1px 0 0;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-variant: small-caps;
+  color: #f4ead4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hub-card-right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-gold {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 211, 90, 0.35);
+  background: rgba(0, 0, 0, 0.32);
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffe3a3;
+  white-space: nowrap;
+}
+
+.hub-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hub-line {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #d8cfbd;
+}
+
+.hub-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: #b3aa97;
+}
+
+.hub-empty {
+  margin: 4px 0;
+  font-size: 12.5px;
+  color: #b3aa97;
+}
+
+.hub-goal-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 211, 90, 0.35);
+  background: rgba(92, 60, 12, 0.32);
+}
+
+.hub-goal-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #e0b25a;
+}
+
+.hub-goal-text {
+  font-size: 13px;
+  line-height: 1.3;
+  color: #ffe9bd;
+}
+
+.hub-wide-btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 2px;
+}
+
+/* ---------------------------------------------------------------- gate list */
+.gate-list,
+.shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gate-row,
+.shop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.gate-row.is-open {
+  border-color: rgba(255, 211, 90, 0.45);
+  background: rgba(92, 60, 12, 0.28);
+}
+
+.gate-info,
+.shop-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.gate-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gate-name {
+  font-size: 13.5px;
+  line-height: 1.2;
+  color: #f4ead4;
+}
+
+.gate-row.is-locked .gate-name { color: #a9a293; }
+
+.gate-preview {
+  font-size: 11px;
+  line-height: 1.25;
+  color: #9d9686;
+}
+
+.gate-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.gate-tag.is-open {
+  border: 1px solid rgba(255, 211, 90, 0.5);
+  background: rgba(255, 211, 90, 0.16);
+  color: #ffe3a3;
+}
+
+.gate-tag.is-clear {
+  border: 1px solid rgba(95, 224, 133, 0.45);
+  background: rgba(95, 224, 133, 0.16);
+  color: #9ef0b4;
+}
+
+.gate-btn,
+.shop-btn {
+  flex: 0 0 auto;
+  min-width: 78px;
+  min-height: 38px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.gate-row.is-locked .gate-btn {
+  color: #b9b09d;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+/* ---------------------------------------------------------------- shop rows */
+.shop-name {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.shop-meta {
+  font-size: 10.5px;
+  color: #9d9686;
+}
+
+.shop-stat {
+  font-size: 11px;
+  color: #cfc4ae;
+}
+
+.shop-buy {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.shop-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffe3a3;
+}
+
+.shop-price .icon {
+  width: 13px;
+  height: 13px;
+  color: #f2bf5b;
+}
+
+.pip-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.pip-tab {
+  flex: 1 1 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cfc4ae;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pip-tab.is-active {
+  border-color: rgba(255, 211, 90, 0.6);
+  background: rgba(92, 60, 12, 0.45);
+  color: #ffe3a3;
+}
+
+.hub-note {
+  margin: 2px 0 0;
+  min-height: 16px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #ffb15a;
+}
+
+.hub-note.is-ok { color: #9ef0b4; }
+
+/* ---------------------------------------------------------------- small screens */
+@media (max-height: 420px) {
+  .hub-card-head { padding: 7px 8px 6px 12px; }
+  .hub-panel-title { font-size: 18px; }
+  .hub-card-body { padding: 8px 12px 10px; gap: 6px; }
+  .hub-line { font-size: 12px; }
+  .gate-row, .shop-row { padding: 6px 8px; }
+  .gate-preview { font-size: 10.5px; }
+  .gate-btn, .shop-btn { min-height: 34px; padding: 6px 8px; }
+}
+
+@media (max-width: 360px) {
+  .hub-card-body { padding: 8px 10px 10px; }
+  .gate-btn, .shop-btn { min-width: 66px; }
+  .shop-stat { font-size: 10.5px; }
+}
