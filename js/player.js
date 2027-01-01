@@ -178,7 +178,6 @@ export class Player {
           else if (s.key === 'damage') damage += v;
           else if (s.key === 'armour') armour += v;
           else if (s.key === 'crit') crit += v;
-          else if (s.key === 'gold') goldFind += v;
         }
       } else {
         // Old item shape: one value. Map it to its slot's main stat.
@@ -284,7 +283,7 @@ export class Player {
     if (this.flashOn) { models.setFlash(this.model, false); this.flashOn = false; }
     this.model.visible = true;
     this.model.rotation.z = 0;
-    this.refs.rig.set(0, 0, 0);
+    this.refs.rig.rotation.set(0, 0, 0);
     this.refs.rollPivot.rotation.x = 0;
     this._syncModel();
   }
@@ -850,8 +849,8 @@ export class Player {
 
     if (this.dead) {
       r.rig.rotation.x = -0.12;
-      r.leftArm.rotation.x = 0.2;
-      r.rightArm.rotation.x = 0.2;
+      r.leftArm.rotation.x = -0.2;
+      r.rightArm.rotation.x = -0.2;
       r.rightArm.rotation.z = -0.5;
       r.sword.rotation.x = 0.2;
       r.head.rotation.x = -0.25;
