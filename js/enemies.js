@@ -187,6 +187,15 @@ export class Enemy {
     return this.attackMode === 'lunge' ? (def.lungeWindup ?? def.windup) : def.windup;
   }
 
+  /** Frost Nova slow: speed factor while slowUntil is in the future. */
+  _slowFactor() {
+    if (performance.now() < (Number(this.slowUntil) || 0)) {
+      const m = Number(this.slowMult);
+      if (Number.isFinite(m) && m > 0) return m;
+    }
+    return 1;
+  }
+
   /** True when the next attack should be a lunge. */
   _wantsLunge() {
     const def = this.def;
@@ -267,7 +276,7 @@ export class Enemy {
   /** Melee chase: head for the hero from far away, then circle to this monster's own spot. */
   _moveChase(dt, ctx, dist, nx, nz) {
     const def = this.def;
-    const speed = def.speed;
+    const speed = def.speed * this._slowFactor();
     if (dist > def.aggro * 0.8) {
       const far = this._stepMove(nx * speed * dt, nz * speed * dt);
       if (far) this.moved = true;
@@ -288,12 +297,13 @@ export class Enemy {
   _chaseRanged(dt, ctx, dist, nx, nz) {
     const def = this.def;
     let mx = 0, mz = 0;
-    let sp = def.speed;
+    const slow = this._slowFactor();
+    let sp = def.speed * slow;
     const side = Math.sin(this.animTime * 0.8 + this.phase) >= 0 ? 1 : -1;
     if (dist < def.keepMin) {
       mx = -nx - nz * side * 0.55;
       mz = -nz + nx * side * 0.55;
-      sp = def.speed * 1.2;
+      sp = def.speed * 1.2 * slow;
     } else if (dist > def.keepMax) {
       mx = nx; mz = nz;
     } else {
@@ -438,7 +448,7 @@ export class Enemy {
       }
     } else if (this.state === 'dash') {
       const l = def.lunge;
-      const step = l.speed * dt;
+      const step = l.speed * this._slowFactor() * dt;
       const moved = world.moveInRoom(this.pos, this.dashX * step, this.dashZ * step, this.radius, this.room);
       if (moved) this.moved = true;
       this.stateTime += dt;
