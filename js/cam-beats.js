@@ -69,11 +69,16 @@ export function createCameraBeats({ camera, player, enemies, world, onEnd }) {
     if (len < 0.001) { dx = 0; dz = 1; } else { dx /= len; dz /= len; }
     let dist, height, lookY;
     if (b.type === 'warden') {
-      // Push in toward the Warden. Stay between the hero and the Warden so the hero
-      // never blocks the view when the two are close.
-      dist = Math.min(6.8 - 1.4 * drift, Math.max(3.6, len * 0.8));
-      height = 4.6 - 0.5 * drift;
-      lookY = 1.6;
+      // Push in toward the boss. Stay between the hero and the boss so the hero
+      // never blocks the view when the two are close. Bigger bosses and narrow
+      // screens hold the camera a little further back.
+      const boss = enemies.getBoss();
+      const big = !!(boss && boss.radius > 0.9);
+      const narrow = Math.max(1, Math.min(1.7, 0.85 / (camera.aspect || 1)));
+      dist = Math.min(6.8 - 1.4 * drift, Math.max(big ? 4.4 : 3.6, len * (big ? 0.95 : 0.8)));
+      dist *= 1 + (narrow - 1) * 0.75;
+      height = 4.6 - 0.5 * drift + (big ? 0.5 : 0) + (narrow - 1) * 1.2;
+      lookY = big ? 1.9 : 1.6;
     } else {
       dist = Math.max(4.4, 7.6 - 1.3 * drift);
       height = 4.8 - 0.6 * drift;

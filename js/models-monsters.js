@@ -424,5 +424,6 @@ export function makeExtraModel(kind) {
   if (kind === 'imp') return makeImp();
   if (kind === 'caster') return makeCaster();
   if (kind === 'warden') return makeWarden();
+  if (kind === 'herald') return makeWarden();
   return null;
 }

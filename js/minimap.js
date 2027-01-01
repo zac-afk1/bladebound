@@ -101,10 +101,12 @@ export function createMinimap(canvas) {
       ctx.fillStyle = map.door.open ? DOOR_OPEN : DOOR_SHUT;
       ctx.fillRect(cx(map.door.c) - size / 2, cy(map.door.r) - size / 2, size, size);
     }
-    if (map.chest) {
-      if (map.walked[map.chest.r * map.cols + map.chest.c]) {
+    const chests = Array.isArray(map.chests) ? map.chests : (map.chest ? [map.chest] : []);
+    for (const ch of chests) {
+      if (ch.opened) continue;
+      if (map.walked[ch.r * map.cols + ch.c]) {
         ctx.fillStyle = CHEST;
-        ctx.fillRect(cx(map.chest.c) - size / 3, cy(map.chest.r) - size / 3, (size * 2) / 3, (size * 2) / 3);
+        ctx.fillRect(cx(ch.c) - size / 3, cy(ch.r) - size / 3, (size * 2) / 3, (size * 2) / 3);
       }
     }
     if (map.key && map.key.active) {
@@ -141,6 +143,8 @@ export function createMinimap(canvas) {
       map.key && map.key.active ? 1 : 0, map.beacon && map.beacon.lit ? 1 : 0,
       map.door && map.door.open ? 1 : 0, map.exit && map.exit.open ? 1 : 0,
       map.warden && map.warden.alive ? 1 : 0, cw, ch,
+      Array.isArray(map.chests) ? map.chests.map((c) => (c.opened ? 1 : 0)).join('') : '',
+      map.cols, map.rows,
     ].join('|');
     if (key === lastKey && now - lastDraw < 650) return;
     lastKey = key;

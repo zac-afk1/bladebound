@@ -57,6 +57,16 @@ export const ENEMY_TYPES = {
     lunge: { speed: 9.5, time: 0.42, hit: 1.67 }, lungeWindup: 0.64, lungeEvery: 2,
     ringRadius: 2.6, ringColor: 0x7dffd0,
   },
+  // Level 2 boss: the Bone Warden model in a warm amber coat, bigger and tougher.
+  // One slow ground slam: it raises its weapon for a long, telegraphed wind-up (the
+  // warning ring is the danger zone), then smashes the floor all around it.
+  herald: {
+    kind: 'herald', name: 'The Bone Herald', hp: 240, speed: 1.85, damage: 26, range: 2.7, radius: 1.0,
+    aggro: 22, xp: 150, windup: 1.15, recover: 1.15, cooldown: 1.0, gold: [36, 48], gearChance: 1,
+    burst: 0xffb066, hover: 0, knockScale: 0.05, miniBoss: true, staggerResist: true,
+    slam: { radius: 3.2, damage: 26 }, ringRadius: 3.2, ringColor: 0xff8a3c,
+    scale: 1.22, tint: 0xff9a6a,
+  },
   boss: {
     kind: 'boss', name: 'The Hollow King', hp: 190, speed: 2.15, damage: 14, range: 2.45, radius: 0.9,
     aggro: 20, xp: 120, windup: 0.62, recover: 0.95, cooldown: 0.62, gold: [32, 42], gearChance: 1,
@@ -111,7 +121,7 @@ export class Enemy {
     // code-built shape at first, then the real rigged model once it loads.
     this.root = new THREE.Group();
     this.root.name = 'enemy-' + this.kind;
-    this.baseScale = 1;
+    this.baseScale = this.def.scale || 1;
     this.root.position.set(spawn.x, this.baseY, spawn.z);
     this.root.rotation.y = this.facing;
     sceneGroup.add(this.root);
@@ -139,9 +149,38 @@ export class Enemy {
     try { fb = makeExtraModel(this.def.kind) || models.makeEnemyModel(this.def.kind); } catch (e) { fb = null; }
     if (!fb) return;
     if (this.vis) this.root.remove(this.vis);
+    this._applyTint(fb);
+    if (this.baseScale !== 1) fb.scale.setScalar(this.baseScale);
     this.root.add(fb);
     this.vis = fb;
     this.flashTarget = fb;
+  }
+
+  /** New colour for a reused model: clone its materials, shift them toward the tint, keep hit flash working. */
+  _applyTint(root) {
+    const tint = this.def.tint;
+    if (!tint || !root) return;
+    const col = new THREE.Color(tint);
+    const seen = new Map();
+    const out = [];
+    root.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const one = (m) => {
+        let c = seen.get(m);
+        if (c) return c;
+        c = m.clone();
+        if (c.color) c.color.multiply(col);
+        if (c.emissive) { c.emissive.setHex(0x6a2410); c.emissiveIntensity = Math.max(c.emissiveIntensity || 0, 0.4); }
+        c.userData.baseEmissive = c.emissive ? c.emissive.getHex() : 0;
+        c.userData.baseEmissiveIntensity = c.emissiveIntensity !== undefined ? c.emissiveIntensity : 1;
+        seen.set(m, c);
+        out.push(c);
+        return c;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material);
+    });
+    root.userData.mats = out;
+    if (this.modelInst && Array.isArray(this.modelInst.mats)) for (const c of out) this.modelInst.mats.push(c);
   }
 
   _useReal(inst) {
@@ -149,6 +188,7 @@ export class Enemy {
     this.modelInst = inst;
     this.vis = inst.holder;
     this.flashTarget = inst.holder;
+    this._applyTint(inst.holder);
     this.root.add(inst.holder);
     this.root.scale.setScalar(this.baseScale);
     this.root.rotation.z = 0;
@@ -219,6 +259,14 @@ export class Enemy {
     this._enter('recover', 0);
     this.recoverTimer = this.def.recover;
     this.cooldown = this.def.cooldown + Math.random() * 0.25;
+    const slam = this.def.slam;
+    if (slam) {
+      // Slow ground slam: the growing warning ring is the danger zone, all around the monster.
+      if (ctx.playing && !ctx.playerDead && dist <= slam.radius + 0.4) {
+        if (ctx.onHitPlayer) ctx.onHitPlayer(slam.damage, this, this.pos.x, this.pos.z);
+      }
+      return;
+    }
     // The hero has a 0.5 radius. Attacks land mostly in front of the monster.
     if (ctx.playing && !ctx.playerDead && dist <= this.def.range + 0.55 && (dot >= -0.25 || this.def.boss)) {
       if (ctx.onHitPlayer) ctx.onHitPlayer(this.def.damage, this, this.pos.x, this.pos.z);
@@ -623,7 +671,7 @@ export class Enemy {
         m.position.set(Math.cos(a) * m.userData.radius, m.userData.baseY + Math.sin(a * 1.7) * 0.16, Math.sin(a) * m.userData.radius);
       }
       this.root.position.y = y;
-    } else if (this.kind === 'brute' || this.kind === 'warden') {
+    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald') {
       // Heavy walkers: brute slam and warden slam / lunge share one rig.
       const isBrute = this.kind === 'brute';
       const rate = isBrute ? 4.8 : 6.4;

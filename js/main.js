@@ -561,7 +561,7 @@ if (boss) {
 state.flags.wardenDefeated = true;
 world.setWardenAlive(false);
 player.invuln = Math.max(player.invuln, 1.6);
-ui.toast(STORY.level1.wardenDown, { color: '#ffb15a', icon: 'crown' });
+ui.toast(levelStory(world.getLevel().id).wardenDown, { color: '#ffb15a', icon: 'crown' });
 }
 ui.updateBoss(bossForHud());
 ui.updateHud(state, player);
@@ -615,6 +615,22 @@ scene.fog.color.setHex(0x080b14);
 scene.fog.near = 31; scene.fog.far = 64;
 world.setCollisionProvider(null);
 }
+}
+
+/** Sky, fog and light for the level on screen (each level def carries its own lighting). */
+function applyLevelLight(def) {
+const lt = (def && def.lighting) || {};
+const sky = lt.sky || 0x080b14;
+scene.background.setHex(sky);
+scene.fog.color.setHex(sky);
+scene.fog.near = lt.fogNear || 31;
+scene.fog.far = lt.fogFar || 64;
+hemi.intensity = lt.hemi ?? 1.45;
+hemi.color.setHex(lt.hemiSky || 0xa6c4ff);
+hemi.groundColor.setHex(lt.hemiGround || 0x2c1b26);
+sun.intensity = lt.sun ?? 2.5;
+sun.color.setHex(lt.sunColor || 0xffe0b8);
+rim.intensity = lt.rim ?? 0.6;
 }
 
 const enemyCtx = {
@@ -773,7 +789,7 @@ const level = world.getLevel();
 const spawns = world.getSpawns().filter((s) => !(s.warden && f.wardenDefeated));
 enemies.spawnRoom({ enemies: spawns, level: level.id }, state);
 ui.setLevel(level);
-if (!opts.silentBanner) ui.showBanner(STORY.level1.kicker, level.name);
+if (!opts.silentBanner) ui.showBanner(levelStory(level.id).kicker || STORY.world, level.name);
 sfx('room');
 saveNow();
 }
@@ -898,9 +914,12 @@ saveNow();
 shell.tick(state);
 }
 
-/** Start one level of the Ember Gate list. Only The Ashen Gate is open so far. */
+/** Start one level of the Ember Gate list. The Hall of Bones needs the Ashen Gate cleared. */
 function startLevel(id) {
-if (id !== STORY.level1.key) return;
+const openIds = ['ashen-gate', 'hall-of-bones'];
+if (!openIds.includes(id)) return;
+const cleared = (state.progress && Array.isArray(state.progress.cleared)) ? state.progress.cleared : [];
+if (id === 'hall-of-bones' && !cleared.includes('ashen-gate')) return;
 if (charWindow.isOpen()) charWindow.close();
 hubUI.close();
 hubUI.setHubVisible(false);
@@ -908,6 +927,7 @@ resetLevelFlags();
 state.hub = false;
 state.map = id;
 state.room = 0;
+world.loadLevel(id);
 const start = world.getInfo().start;
 state.position = { x: start.x, z: start.z };
 showLevelRun();
@@ -920,6 +940,8 @@ if (typeof f.keyHeld !== 'boolean') f.keyHeld = false;
 if (typeof f.wardenDefeated !== 'boolean') f.wardenDefeated = false;
 if (typeof f.beaconLit !== 'boolean') f.beaconLit = false;
 if (!Array.isArray(f.openedChests)) f.openedChests = [];
+// Pick the saved map (or level 1) before reading its start tile.
+world.loadLevel(state.map || 'ashen-gate');
 const start = world.getInfo().start;
 const levelId = world.getLevel().id;
 // A run always starts on S. A save from another or an older map also restarts on S.
@@ -934,6 +956,7 @@ saveDirty = false;
 hubUI.setHubVisible(false);
 document.body.classList.remove('mode-hub');
 setHubMode(false);
+applyLevelLight(world.getLevel());
 ui.hideAllModals();
 shell.closeSheets();
 ui.hideTitle();
@@ -952,7 +975,7 @@ fx.clear();
 fxCall('clear');
 enterLevel({ silentBanner: true });
 const card = levelCard(world.getLevel().id);
-ui.showBanner(STORY.level1.kicker, card.title, card.goal, card.story);
+ui.showBanner(levelStory(world.getLevel().id).kicker || STORY.world, card.title, card.goal, card.story);
 ui.updateHud(state, player);
 ui.updateBoss(bossForHud());
 ui.setDodgeReady(true);
@@ -971,6 +994,8 @@ document.body.classList.remove('tablet-near');
 mode = 'title';
 hasRunStarted = false;
 state = save.newState();
+// The title diorama always shows the Ashen Gate, whatever level was played last.
+world.loadLevel('ashen-gate');
 world.syncOpenedChests([]);
 enemies.clear();
 loot.clear();
@@ -983,6 +1008,7 @@ hubUI.hideIntro();
 hubUI.setHubVisible(false);
 document.body.classList.remove('mode-hub');
 setHubMode(false);
+applyLevelLight(world.getLevel());
 activeSlot = save.getActiveSlot();
 world.resetLevel({});
 const start = world.getInfo().start;
@@ -1076,7 +1102,7 @@ ui.showDeath(false);
 mode = 'playing';
 resetInput();
 const card = levelCard(world.getLevel().id);
-ui.showBanner(STORY.level1.kicker, card.title, card.goal, card.story);
+ui.showBanner(levelStory(world.getLevel().id).kicker || STORY.world, card.title, card.goal, card.story);
 updateCamera(0.016, true);
 ui.updateHud(state, player);
 ui.updateBoss(bossForHud());
@@ -1450,12 +1476,13 @@ tablets.setNear(def ? { id: tabId, title: def.title } : null);
 document.body.classList.toggle('tablet-near', !!def);
 }
 
-// The Ashen Key opens the north door.
+// The level key (Ashen Key, Bone Key) opens the north door.
+const levelText = levelStory(world.getLevel().id);
 if (world.checkKey(player.pos)) {
 state.flags.keyHeld = true;
 world.openDoor();
 sfx('coin');
-ui.toast(STORY.level1.keyFound, { color: '#ffd35a', icon: 'spark' });
+ui.toast(levelText.keyFound, { color: '#ffd35a', icon: 'spark' });
 ui.updateHud(state, player);
 saveNow();
 }
@@ -1463,14 +1490,14 @@ saveNow();
 doorMsgTimer = Math.max(0, doorMsgTimer - dt);
 if (world.checkDoorBump(player.pos) && doorMsgTimer <= 0) {
 doorMsgTimer = 2.6;
-ui.toast(STORY.level1.doorLocked, { color: '#f2bf5b' });
+ui.toast(levelText.doorLocked, { color: '#f2bf5b' });
 }
 // Touch the beacon after the Warden is dead: it lights and the exit gate opens.
 if (world.checkBeacon(player.pos)) {
 state.flags.beaconLit = true;
 sfx('levelup');
 addShake(0.22);
-ui.toast(STORY.level1.beaconLitToast, { color: '#ffb15a', icon: 'spark' });
+ui.toast(levelText.beaconLitToast, { color: '#ffb15a', icon: 'spark' });
 // The camera turns to the flame for a short beat.
 camBeats.trigger('beacon');
 ui.updateHud(state, player);

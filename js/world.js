@@ -7,6 +7,8 @@
 import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
 import LEVEL from './levels/level1.js';
+import LEVEL2 from './levels/level2.js';
+import { getTheme, buildBoneDecor } from './level-themes.js';
 
 export const TILE = 2.0;
 export const WALL_HEIGHT = 3.8;
@@ -14,11 +16,12 @@ export const WALL_HEIGHT = 3.8;
 export const ROOMS = [];
 export const CORRIDORS = [];
 
-const FLOOR_PALETTE = [0x2b3749, 0x344357, 0x3d5068, 0x1d2533];
+const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2 };
 const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', 'L', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 const SOLID = new Set(['#', 'P']);
 
 let level = LEVEL;
+let theme = getTheme(level.theme);
 let cols = 0;
 let rows = 0;
 let halfW = 0;
@@ -141,10 +144,10 @@ function makeCollider(x, z, r, kind, extra = {}) {
 function buildFloor(group) {
   const width = cols * TILE;
   const depth = rows * TILE;
-  const floor = models.makeFloor(width, depth, FLOOR_PALETTE, 3);
+  const floor = models.makeFloor(width, depth, theme.floor, 3);
   floor.position.set(0, 0, 0);
   group.add(floor);
-  const outer = models.makeFloor(width + 40, depth + 40, [0x0b101c, 0x0e1422, 0x121b2d, 0x080b12], 77);
+  const outer = models.makeFloor(width + 40, depth + 40, theme.outerFloor, 77);
   outer.position.set(0, -0.09, 0);
   group.add(outer);
   buildChasms(group);
@@ -171,8 +174,8 @@ function buildChasms(group) {
   }
   if (!rects.length) return;
   const plane = new THREE.PlaneGeometry(1, 1);
-  const lip = new THREE.MeshLambertMaterial({ color: 0x05080f });
-  const water = new THREE.MeshLambertMaterial({ color: 0x0a1526, emissive: 0x060d1a, emissiveIntensity: 0.6 });
+  const lip = new THREE.MeshLambertMaterial({ color: theme.chasmLip });
+  const water = new THREE.MeshLambertMaterial({ color: theme.chasmSheen, emissive: theme.chasmEmissive, emissiveIntensity: theme.chasmGlow });
   for (const q of rects) {
     const sx = q.w * TILE, sz = q.h * TILE;
     const x = centerX(q.c) - TILE / 2 + sx / 2;
@@ -194,8 +197,8 @@ function buildChasms(group) {
 function buildWalls(group) {
   const used = new Uint8Array(cols * rows);
   const isWall = (c, r) => tileAt(c, r) === '#';
-  const stone = new THREE.MeshLambertMaterial({ color: 0x3a4458 });
-  const cap = new THREE.MeshLambertMaterial({ color: 0x56657f });
+  const stone = new THREE.MeshLambertMaterial({ color: theme.wall });
+  const cap = new THREE.MeshLambertMaterial({ color: theme.wallCap });
   const box = new THREE.BoxGeometry(1, 1, 1);
   const rects = [];
   for (let r = 0; r < rows; r++) {
@@ -241,13 +244,23 @@ function addTorch(group, t) {
   const root = models.makeTorch();
   root.position.set(t.x + off.x, 0, t.z + off.z);
   root.rotation.y = Math.atan2(off.x, off.z);
-  const light = new THREE.PointLight(0xff8a3c, 15, 9.5, 2);
+  if (theme.coldFlame && root.userData.flame) {
+    // Bones theme: cold pale flames instead of ashen orange.
+    root.userData.flame.traverse((o) => {
+      if (!o.isMesh || !o.material || !o.material.clone) return;
+      const m = o.material.clone();
+      if (m.color) m.color.setHex(0xbfe0ff);
+      if (m.emissive) { m.emissive.setHex(0x6ea8e8); m.emissiveIntensity = 1.05; }
+      o.material = m;
+    });
+  }
+  const light = new THREE.PointLight(theme.torchLight, theme.torchIntensity, 9.5, 2);
   light.position.y = 2.35;
   root.add(light);
   group.add(root);
   const phase = (t.c * 1.7 + t.r * 0.9) % 6.28;
   if (root.userData.flame) flames.push({ flame: root.userData.flame, phase, base: 1 });
-  lights.push({ light, base: 15, phase });
+  lights.push({ light, base: theme.torchIntensity, phase });
 }
 
 function addPillar(group, p) {
@@ -533,23 +546,41 @@ export function resetLevel(saveFlags = {}) {
 }
 
 // ---------------------------------------------------------------- build
-export function initWorld(sceneArg, levelArg) {
-  if (!sceneArg) return;
-  scene = sceneArg;
-  level = levelArg || LEVEL;
+function buildStatic() {
   cols = level.tiles[0].length;
   rows = level.tiles.length;
   halfW = cols * TILE / 2;
   halfD = rows * TILE / 2;
+  theme = getTheme(level.theme);
   if (staticGroup) scene.remove(staticGroup);
   staticGroup = new THREE.Group();
   staticGroup.name = 'dungeon-static';
   scene.add(staticGroup);
   buildFloor(staticGroup);
+  if (theme.decor === 'bones') buildBoneDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
   buildWalls(staticGroup);
   walked = new Uint8Array(cols * rows);
+}
+
+export function initWorld(sceneArg, levelArg) {
+  if (!sceneArg) return;
+  scene = sceneArg;
+  if (levelArg) level = levelArg;
+  buildStatic();
   initialized = true;
   rebuildProps();
+}
+
+/** Switch to another planned level map (by id) and rebuild its floor, walls, theme props and objects. */
+export function loadLevel(id) {
+  const next = LEVELS[id] || LEVEL;
+  if (initialized && next === level) return level.id;
+  level = next;
+  if (!scene) return level.id;
+  buildStatic();
+  initialized = true;
+  rebuildProps();
+  return level.id;
 }
 
 // ---------------------------------------------------------------- props + objectives
@@ -720,6 +751,7 @@ export function getMap() {
     door: info.door ? { c: info.door.c, r: info.door.r, open: flags.doorOpen } : null,
     warden: info.warden ? { c: info.warden.c, r: info.warden.r, alive: wardenAlive } : null,
     chest: info.chest ? { c: info.chest.c, r: info.chest.r } : null,
+    chests: chestStates.map((c) => { const cell = cellOf(c.x, c.z); return { c: cell.c, r: cell.r, opened: c.opened }; }),
     player: { c: cellOf(p.x, p.z).c, r: cellOf(p.x, p.z).r },
   };
 }

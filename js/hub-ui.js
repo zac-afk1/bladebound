@@ -126,7 +126,7 @@ export function createHubUI(opts = {}) {
   let pipTab = 'sell';
   let noteTimer = 0;
   let lastSaelKey = null;
-  const OPEN_LEVELS = new Set(['ashen-gate']);
+  const OPEN_LEVELS = new Set(['ashen-gate', 'hall-of-bones']);
 
   function isOpen() { return current !== null; }
 
@@ -142,7 +142,16 @@ export function createHubUI(opts = {}) {
 
   function hubGoal(state) {
     const cleared = (state && state.progress && state.progress.cleared) || [];
-    return cleared.includes('ashen-gate') ? H.goalDone : STORY.level1.goal;
+    if (cleared.includes('hall-of-bones')) return H.goalDone;
+    if (cleared.includes('ashen-gate')) return H.goalNext;
+    return STORY.level1.goal;
+  }
+
+  // The Ashen Gate is always open. The Hall of Bones opens when the Ashen Gate is cleared.
+  function isLevelOpen(key, cleared) {
+    if (key === 'ashen-gate') return true;
+    if (key === 'hall-of-bones') return cleared.includes('ashen-gate');
+    return false;
   }
 
   function refreshChrome() {
@@ -237,7 +246,7 @@ export function createHubUI(opts = {}) {
     body.appendChild(h('p', 'hub-line', GATE.subtitle));
     const list = h('div', 'gate-list');
     for (const lv of GATE.levels) {
-      const open = lv.key === 'ashen-gate';
+      const open = isLevelOpen(lv.key, cleared);
       const row = h('div', 'gate-row' + (open ? ' is-open' : ' is-locked'));
       const info = h('div', 'gate-info');
       const nameLine = h('div', 'gate-name-line');
@@ -253,7 +262,7 @@ export function createHubUI(opts = {}) {
       btn.type = 'button';
       btn.setAttribute('data-level', lv.key);
       if (open) {
-        btn.id = 'gate-enter-ashen-gate';
+        btn.id = 'gate-enter-' + lv.key;
         btn.addEventListener('click', () => onEnterLevel(lv.key));
       } else {
         btn.addEventListener('click', () => {
