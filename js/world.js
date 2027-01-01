@@ -10,7 +10,8 @@ import LEVEL from './levels/level1.js';
 import LEVEL2 from './levels/level2.js';
 import LEVEL3 from './levels/level3.js';
 import LEVEL4 from './levels/level4.js';
-import { getTheme, buildBoneDecor, buildOssuaryDecor, buildCrystalDecor } from './level-themes.js';
+import LEVEL5 from './levels/level5.js';
+import { getTheme, buildBoneDecor, buildOssuaryDecor, buildCrystalDecor, buildEmberDecor } from './level-themes.js';
 
 export const TILE = 2.0;
 export const WALL_HEIGHT = 3.8;
@@ -18,9 +19,10 @@ export const WALL_HEIGHT = 3.8;
 export const ROOMS = [];
 export const CORRIDORS = [];
 
-const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2, 'ossuary': LEVEL3, 'crystal-hollow': LEVEL4 };
+const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2, 'ossuary': LEVEL3, 'crystal-hollow': LEVEL4, 'ember-forge': LEVEL5 };
 const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', 'L', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
-const SOLID = new Set(['#', 'P']);
+// Walls, pillars and hazards (pits, crevasses, lava) all block walking.
+const SOLID = new Set(['#', 'P', '~']);
 
 let level = LEVEL;
 let theme = getTheme(level.theme);
@@ -177,7 +179,7 @@ function buildChasms(group) {
   }
   if (!rects.length) return;
   const plane = new THREE.PlaneGeometry(1, 1);
-  const lip = new THREE.MeshLambertMaterial({ color: theme.chasmLip });
+  const lip = new THREE.MeshLambertMaterial({ color: theme.chasmLip, emissive: theme.chasmLipEmissive || 0x000000, emissiveIntensity: theme.chasmLipGlow || 0 });
   const water = new THREE.MeshLambertMaterial({ color: theme.chasmSheen, emissive: theme.chasmEmissive, emissiveIntensity: theme.chasmGlow });
   for (const q of rects) {
     const sx = q.w * TILE, sz = q.h * TILE;
@@ -588,6 +590,9 @@ function buildStatic() {
   }
   else if (theme.decor === 'crystal') {
     buildCrystalDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
+  }
+  else if (theme.decor === 'ember') {
+    buildEmberDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
   }
   buildWalls(staticGroup);
   walked = new Uint8Array(cols * rows);

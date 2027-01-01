@@ -20,6 +20,7 @@ import { createHubUI } from './hub-ui.js';
 import { createCutscene, HERO_SPOT } from './cutscene.js';
 import { createCameraBeats } from './cam-beats.js';
 import { createTablets } from './tablets.js';
+import { canEnterLevel } from './level-gates.js';
 
 // Hit feel modules are optional: load them if they exist, then guard every call so a
 // missing file can never stop the game.
@@ -937,12 +938,8 @@ shell.tick(state);
 
 /** Start one level of the Ember Gate list. Each level needs the one before it cleared. */
 function startLevel(id) {
-const openIds = ['ashen-gate', 'hall-of-bones', 'ossuary', 'crystal-hollow'];
-if (!openIds.includes(id)) return;
 const cleared = (state.progress && Array.isArray(state.progress.cleared)) ? state.progress.cleared : [];
-if (id === 'hall-of-bones' && !cleared.includes('ashen-gate')) return;
-if (id === 'ossuary' && !cleared.includes('hall-of-bones')) return;
-if (id === 'crystal-hollow' && !cleared.includes('ossuary')) return;
+if (!canEnterLevel(id, cleared)) return;
 if (charWindow.isOpen()) charWindow.close();
 hubUI.close();
 hubUI.setHubVisible(false);
