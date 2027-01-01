@@ -8,6 +8,11 @@ import { CLASSES, DEFAULT_CLASS, classStats, resolveClassId } from './classes.js
 import { makeClassModel, onHeroReady } from './models-classes.js';
 import { animateHero, preloadHeroAssets } from './hero-real.js';
 import './class-ui.js';
+import { ABILITIES } from './class-abilities.js';
+import {
+  ensureTrees, applyTreeBonuses, baseSkillCooldownMult, upgradeFor,
+  activeCooldown, treeBonus,
+} from './skills-wiring.js';
 
 export const HERO_RADIUS = 0.5;
 export const DODGE_COOLDOWN = 0.85;
@@ -107,6 +112,17 @@ export class Player {
     this.projectiles = [];
     this.rings = [];
 
+    // Skill tree state + active skill state (filled by recalcStats / resetForRun).
+    this.trees = null;
+    this._tree = null;
+    this.activeCooldowns = {};
+    this.activeRequested = null;
+    this._bbBuff = null;
+    this._bbShield = null;
+    this._bbClip = null;
+    this._castHealBonus = 0;
+    this._castPower = 1;
+
     this._resetModelPose();
     this._syncModel();
   }
@@ -178,6 +194,8 @@ export class Player {
     this.armour = armour;
     this.crit = crit;
     this.goldFind = goldFind;
+    // Skill tree passives go on top of base + gear, once per recalc.
+    applyTreeBonuses(this);
     if (adjustHp) {
       if (this.maxHp > oldMax && !this.dead) this.hp += this.maxHp - oldMax;
       this.hp = clamp(this.hp, 0, this.maxHp);
@@ -194,6 +212,12 @@ export class Player {
     this.baseDamage = stats.damage;
     this.equipped = state.equipped;
     this.maxHp = stats.maxHp;
+    this.trees = ensureTrees(state);
+    this.activeCooldowns = {};
+    this.activeRequested = null;
+    this._bbBuff = null;
+    this._bbShield = null;
+    this._bbClip = null;
     this.recalcStats(false);
     this.hp = this.maxHp;
     this.dead = false;
@@ -248,15 +272,19 @@ export class Player {
     this.skillCooldown = 0;
     this.skillCooldownMax = 0;
     this.skillRequested = false;
+    this.activeRequested = null;
     this.castT = 0;
     this.hitT = 0;
     this.calm = false;
     this._moveMag = 0;
+    this._bbBuff = null;
+    this._bbShield = null;
+    this._bbClip = null;
     this._clearSkillFx();
     if (this.flashOn) { models.setFlash(this.model, false); this.flashOn = false; }
     this.model.visible = true;
     this.model.rotation.z = 0;
-    this.refs.rig.rotation.set(0, 0, 0);
+    this.refs.rig.set(0, 0, 0);
     this.refs.rollPivot.rotation.x = 0;
     this._syncModel();
   }
@@ -296,7 +324,7 @@ export class Player {
     this.comboTimer = 0;
     this.bufferAttack = 0;
     this.castT = 0;
-    this.dodgeCooldown = DODGE_COOLDOWN;
+    this.dodgeCooldown = DODGE_COOLDOWN * (this._tree ? this._tree.dodgeCooldown : 1);
     this.dodgeInvuln = 0.3;
     this.facing = Math.atan2(this.dodgeDir.x, this.dodgeDir.z);
     this.model.rotation.y = this.facing;
@@ -314,7 +342,17 @@ export class Player {
   takeDamage(amount, fromX, fromZ) {
     if (this.dead || this.invuln > 0 || this.dodgeInvuln > 0) return false;
     const totalArmour = Number(this.armour) || 0;
-    const dmg = Math.max(1, Math.round(amount * 100 / (100 + totalArmour)));
+    let dmg = Math.max(1, Math.round(amount * 100 / (100 + totalArmour)));
+    // Aegis shield (cleric-aegis): soaks damage before HP drops.
+    const shield = this._bbShield;
+    if (shield && performance.now() < shield.until && shield.amount > 0) {
+      const absorb = Math.min(shield.amount, dmg);
+      shield.amount -= absorb;
+      dmg -= absorb;
+      if (shield.amount <= 0.001) this._bbShield = null;
+      // A hit that is fully absorbed costs no HP and reports no hit.
+      if (dmg <= 0) return false;
+    }
     this.hp = Math.max(0, this.hp - dmg);
     this.invuln = 0.55;
     this.flash = 0.14;
@@ -338,29 +376,88 @@ export class Player {
     return true;
   }
 
-  /** Restore HP directly (used by level up helpers and tests). */
+  /** Restore HP directly (used by level up helpers and tests). Heal power passive applies. */
   heal(amount) {
     if (this.dead) return;
-    this.hp = clamp(this.hp + amount, 0, this.maxHp);
+    const mult = (this._tree ? this._tree.healPower : 1) + (this._castHealBonus || 0);
+    this.hp = clamp(this.hp + amount * mult, 0, this.maxHp);
   }
 
-  /** Ask for the class skill on the next update (SKILL button or E key). */
+  /** Unlocked active skill ids for the current class, in tree order. */
+  unlockedActives() {
+    return this._tree && Array.isArray(this._tree.actives) ? this._tree.actives.filter((id) => !!ABILITIES[id]) : [];
+  }
+
+  /** Warrior primary skill: the first unlocked active. Other classes use their base skill. */
+  primaryActiveId() {
+    if (this.cls && this.cls.skill) return null;
+    const ids = this.unlockedActives();
+    return ids.length ? ids[0] : null;
+  }
+
+  canUsePrimarySkill() {
+    return !!(this.cls && this.cls.skill) || !!this.primaryActiveId();
+  }
+
+  /** Ask for the primary skill on the next update (SKILL button or E key). */
   queueSkill() {
-    this.skillRequested = true;
+    const active = this.primaryActiveId();
+    if (active) this.activeRequested = active;
+    else this.skillRequested = true;
   }
 
-  /** Called by the UI each frame to draw the cooldown state. */
-  getSkillState() {
-    const skill = this.cls && this.cls.skill;
-    if (!skill) return { available: false, cooldown: 0, max: 0, frac: 0 };
-    const cd = Math.max(0, this.skillCooldown);
+  /** Ask for one unlocked active skill by node id (skill bar or keys 1-3). */
+  queueActive(id) {
+    if (!id || !ABILITIES[id]) return false;
+    this.activeRequested = id;
+    return true;
+  }
+
+  /** Cooldown state of one active skill. */
+  getActiveState(id) {
+    const ability = ABILITIES[id];
+    const max = activeCooldown(this, id);
+    if (!ability || !(max > 0)) return { available: false, cooldown: 0, max: 0, frac: 0, cooldownLeft: 0 };
+    const cd = Math.max(0, Number(this.activeCooldowns[id]) || 0);
     return {
       available: true,
+      id,
+      name: ability.name,
+      icon: ability.icon,
       cooldown: cd,
-      max: skill.cooldown,
-      frac: skill.cooldown > 0 ? clamp(cd / skill.cooldown, 0, 1) : 0,
+      max,
+      frac: clamp(cd / max, 0, 1),
       cooldownLeft: cd > 0.05 ? Math.ceil(cd) : 0,
     };
+  }
+
+  /** Called by the UI each frame to draw the primary skill cooldown state. */
+  getSkillState() {
+    const skill = this.cls && this.cls.skill;
+    if (skill) {
+      const max = this.skillCooldownMax > 0 ? this.skillCooldownMax : skill.cooldown * baseSkillCooldownMult(this);
+      const cd = Math.max(0, this.skillCooldown);
+      return {
+        available: true,
+        id: skill.id,
+        name: skill.name,
+        icon: this.cls.icon,
+        cooldown: cd,
+        max,
+        frac: max > 0 ? clamp(cd / max, 0, 1) : 0,
+        cooldownLeft: cd > 0.05 ? Math.ceil(cd) : 0,
+      };
+    }
+    if (this.classId === 'warrior') {
+      const id = this.primaryActiveId();
+      if (id) return this.getActiveState(id);
+    }
+    return { available: false, cooldown: 0, max: 0, frac: 0, cooldownLeft: 0 };
+  }
+
+  _setClip(name, dur) {
+    const now = performance.now();
+    this._bbClip = { name: name || 'Cast', until: now + Math.max(0.1, dur) * 1000, dur: Math.max(0.1, dur), started: now };
   }
 
   _castSkill(ctx) {
@@ -368,12 +465,47 @@ export class Player {
     if (!skill || this.skillCooldown > 0) return false;
     if (this.rolling || this.attack || this.dead) return false;
     const safeCtx = ctx || {};
-    const result = skill.cast(this, safeCtx);
+    const upgrade = upgradeFor(this, skill.id);
+    const power = (1 + treeBonus(this, 'skillPowerMult')) * (1 + upgrade.skillPowerMult);
+    const prevDamage = this.damage;
+    this.damage = prevDamage * power;
+    this._castHealBonus = upgrade.healPowerMult;
+    let result;
+    try {
+      result = skill.cast(this, safeCtx);
+    } finally {
+      this.damage = prevDamage;
+      this._castHealBonus = 0;
+    }
     if (result === false) return false;
-    this.skillCooldown = skill.cooldown;
-    this.skillCooldownMax = skill.cooldown;
+    const cooldown = skill.cooldown * baseSkillCooldownMult(this);
+    this.skillCooldown = cooldown;
+    this.skillCooldownMax = cooldown;
     this.castDur = skill.castTime || 0.3;
     this.castT = this.castDur;
+    this._setClip(skill.clip || 'Cast', this.castDur);
+    return true;
+  }
+
+  _castActive(id, ctx) {
+    const ability = ABILITIES[id];
+    if (!ability || this.dead || this.rolling || this.attack) return false;
+    if (!this.unlockedActives().includes(id)) return false;
+    if ((Number(this.activeCooldowns[id]) || 0) > 0) return false;
+    const power = 1 + treeBonus(this, 'skillPowerMult');
+    const prevDamage = this.damage;
+    this.damage = prevDamage * power;
+    let result;
+    try {
+      result = ability.cast(this, ctx || {});
+    } finally {
+      this.damage = prevDamage;
+    }
+    if (result === false) return false;
+    this.activeCooldowns[id] = activeCooldown(this, id);
+    this.castDur = ability.castTime || 0.3;
+    this.castT = this.castDur;
+    this._setClip(ability.clip || 'Cast', this.castDur);
     return true;
   }
 
@@ -515,6 +647,11 @@ export class Player {
     if (this.dodgeInvuln > 0) this.dodgeInvuln = Math.max(0, this.dodgeInvuln - dt);
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
     if (this.skillCooldown > 0) this.skillCooldown = Math.max(0, this.skillCooldown - dt);
+    for (const id of Object.keys(this.activeCooldowns)) {
+      const left = (Number(this.activeCooldowns[id]) || 0) - dt;
+      if (left <= 0) delete this.activeCooldowns[id];
+      else this.activeCooldowns[id] = left;
+    }
     if (this.castT > 0) this.castT = Math.max(0, this.castT - dt);
     if (this.hitT > 0) this.hitT = Math.max(0, this.hitT - dt);
     if (this.flash > 0) {
@@ -527,6 +664,11 @@ export class Player {
     if (this.skillRequested) {
       this.skillRequested = false;
       if (!this.dead) this._castSkill(ctx);
+    }
+    if (this.activeRequested) {
+      const id = this.activeRequested;
+      this.activeRequested = null;
+      if (!this.dead) this._castActive(id, ctx);
     }
     this._updateSkillFx(dt, ctx);
     if (this.dead) {
@@ -588,7 +730,7 @@ export class Player {
     }
     if (this.attack) {
       const a = this.attack;
-      a.time += dt;
+      a.time += dt * (this._tree ? this._tree.attackSpeed : 1);
       if (!a.done && a.time >= a.hitAt) {
         a.done = true;
         const dirX = Math.sin(this.facing), dirZ = Math.cos(this.facing);
@@ -616,7 +758,7 @@ export class Player {
 
     // Ground movement with a little acceleration and knockback decay.
     const attacking = !!this.attack;
-    const moveSpeed = this.cls.speed;
+    const moveSpeed = this.cls.speed * (this._tree ? this._tree.moveSpeed : 1);
     const speed = attacking ? moveSpeed * 0.28 : moveSpeed;
     const targetVx = mx * speed;
     const targetVz = my * speed;
@@ -682,6 +824,7 @@ export class Player {
       info.speedNow = this.speedNow;
       info.classSpeed = this.cls.speed;
       info.calm = this.calm;
+      info.bbClip = this._bbClip;
       animateHero(this.model, dt, info);
       return;
     }
@@ -707,8 +850,8 @@ export class Player {
 
     if (this.dead) {
       r.rig.rotation.x = -0.12;
-      r.leftArm.rotation.x = -0.2;
-      r.rightArm.rotation.x = -0.2;
+      r.leftArm.rotation.x = 0.2;
+      r.rightArm.rotation.x = 0.2;
       r.rightArm.rotation.z = -0.5;
       r.sword.rotation.x = 0.2;
       r.head.rotation.x = -0.25;
