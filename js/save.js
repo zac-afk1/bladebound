@@ -3,6 +3,7 @@
 
 // Gear shape, worn slots and comparison come from js/loot.js so the four slots survive a reload.
 import { SLOTS, normalizeGear, gearScore } from './loot.js';
+import { CLASS_TREE_IDS, sanitizeTree } from './skills.js';
 
 export const SAVE_KEY = 'bladebound.save.v2';
 export const CLASS_KEY = 'bladebound.save.v1.class';
@@ -37,6 +38,12 @@ export function newRun() {
   return { kills: 0, goldFound: 0, bestItem: null, time: 0 };
 }
 
+function emptyTrees() {
+  const trees = {};
+  for (const cid of CLASS_TREE_IDS) trees[cid] = {};
+  return trees;
+}
+
 export function newState() {
   return {
     level: 1,
@@ -49,6 +56,7 @@ export function newState() {
     position: { x: 0, z: 5.2 },
     flags: { bossDefeated: false, openedChests: [] },
     run: newRun(),
+    trees: emptyTrees(),
   };
 }
 
@@ -118,6 +126,12 @@ export function sanitizeState(raw) {
 
   // Hero class: keep a known class, otherwise fall back to the warrior.
   base.class = HERO_CLASSES.includes(raw.class) ? raw.class : 'warrior';
+
+  // Per-class skill trees. Old saves have none: every class starts empty.
+  // sanitizeTree drops unknown nodes and trims ranks past the point budget for the level.
+  const rawTrees = raw.trees && typeof raw.trees === 'object' ? raw.trees : {};
+  base.trees = emptyTrees();
+  for (const cid of CLASS_TREE_IDS) base.trees[cid] = sanitizeTree(rawTrees[cid], base.level);
 
   const run = raw.run && typeof raw.run === 'object' ? raw.run : {};
   base.run = {
