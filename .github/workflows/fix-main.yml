@@ -1,0 +1,16 @@
+name: Fix main.js
+on:
+  push:
+    paths:
+      - 'tools/fix_main.trigger'
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Patch main.js
+        run: python3 tools/fix_main.py
