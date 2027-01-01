@@ -125,6 +125,8 @@ export function createHubUI(opts = {}) {
   let target = null;
   let pipTab = 'sell';
   let noteTimer = 0;
+  let lastSaelKey = null;
+  const OPEN_LEVELS = new Set(['ashen-gate']);
 
   function isOpen() { return current !== null; }
 
@@ -196,10 +198,27 @@ export function createHubUI(opts = {}) {
     body.scrollTop = 0;
   }
 
+  // Pick Mother Sael's talk from save progress: fresh run, after a clear, next level open, or nothing new.
+  function saelLines(state) {
+    const p = (state && state.progress) || {};
+    const cleared = Array.isArray(p.cleared) ? p.cleared : [];
+    const current = p.current || 'ashen-gate';
+    let key;
+    if (!cleared.length) key = 'fresh';
+    else if (OPEN_LEVELS.has(current)) key = 'next';
+    else key = 'cleared';
+    const changed = key !== lastSaelKey;
+    lastSaelKey = key;
+    if (!changed) return H.saelLinesIdle;
+    if (key === 'fresh') return H.saelLinesFresh;
+    if (key === 'next') return H.saelLinesNext;
+    return H.saelLinesCleared;
+  }
+
   function renderSael() {
     const state = getState();
     panelHead(H.saelRole, H.saelName);
-    for (const line of H.saelLines) body.appendChild(h('p', 'hub-line', line));
+    for (const line of saelLines(state)) body.appendChild(h('p', 'hub-line', line));
     const box = h('div', 'hub-goal-box');
     box.appendChild(h('span', 'hub-goal-label', 'Your goal'));
     box.appendChild(h('strong', 'hub-goal-text', hubGoal(state)));
@@ -372,6 +391,8 @@ export function createHubUI(opts = {}) {
     finishIntro,
     setHubVisible(v) {
       hub.classList.toggle('is-hidden', !v);
+      // Each visit to Hearthhold starts Sael's talk fresh, so a repeat talk gets the "nothing new" lines.
+      if (v) lastSaelKey = null;
       if (!v) { panel.classList.add('is-hidden'); current = null; talk.classList.add('is-hidden'); }
     },
     setTarget,
