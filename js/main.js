@@ -13,6 +13,8 @@ import { createCharWindow } from './char-window.js';
 import { heroLoadInfo } from './hero-real.js';
 import { treeBonus, treeDamageMult, pointsLeft } from './skills-wiring.js';
 import { createSkillBar } from './skill-bar.js';
+import { createMinimap } from './minimap.js';
+import { STORY } from './story.js';
 
 // Hit feel modules are optional: load them if they exist, then guard every call so a
 // missing file can never stop the game.
@@ -231,6 +233,7 @@ const slash = { t: 0, dur: 0.2, heavy: false, group: slashGroup, mesh: slashMesh
 const skillBar = createSkillBar({
 onCast: (id) => { if (mode === 'playing') player.queueActive(id); },
 });
+const minimap = createMinimap(document.getElementById('minimap'));
 
 let mode = 'title';
 let state = save.newState();
@@ -238,6 +241,8 @@ let hasRunStarted = false;
 let saveDirty = false;
 let saveTimer = 0;
 let victoryTimer = -1;
+let doorMsgTimer = 0;
+let wardenRoared = false;
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
 let shake = 0;
@@ -467,14 +472,14 @@ floatAt(enemy.pos.x, enemyCenter(enemy) + 0.75, enemy.pos.z, String(Math.round(d
 fxCall('hitSparks', { x: enemy.pos.x, z: enemy.pos.z }, { y: enemyCenter(enemy), heavy: strong });
 sfx('hit', { heavy: strong });
 addShake(strong ? 0.24 : 0.07);
-if (enemy.def.boss) ui.updateBoss(enemies.getBoss());
+if (enemy.def.boss || enemy.def.miniBoss) ui.updateBoss(bossForHud());
 }
 
 function handleEnemyKilled(enemy) {
 const def = enemy.def;
 const pos = { x: enemy.pos.x, z: enemy.pos.z };
 const cy = enemyCenter(enemy);
-const boss = !!def.boss;
+const boss = !!(def.boss || def.miniBoss);
 state.run.kills += 1;
 
 fxCall('crumble', pos, def.burst, { y: cy, boss });
@@ -506,18 +511,13 @@ hintSkillPoint();
 }
 
 if (boss) {
-state.flags.bossDefeated = true;
-victoryTimer = 1.8;
-player.invuln = Math.max(player.invuln, 2.4);
-// The king's remaining servants crumble with him.
-for (const other of enemies.enemies) {
-if (other === enemy || other.dead) continue;
-other._die();
-fxCall('crumble', { x: other.pos.x, z: other.pos.z }, other.def.burst, { y: enemyCenter(other), boss: !!other.def.boss });
+// The Warden is down. The beacon can now be lit; there is no room to clear.
+state.flags.wardenDefeated = true;
+world.setWardenAlive(false);
+player.invuln = Math.max(player.invuln, 1.6);
+ui.toast(STORY.level1.wardenDown, { color: '#ffb15a', icon: 'crown' });
 }
-ui.toast('The Hollow King is slain!', { color: '#cb7bff' });
-}
-ui.updateBoss(enemies.getBoss());
+ui.updateBoss(bossForHud());
 ui.updateHud(state, player);
 markDirty();
 }
@@ -532,6 +532,18 @@ ui.updateHud(state, player);
 floatAt(player.pos.x, 2.35, player.pos.z, `-${Math.max(1, Math.round(damage))}`, 'player');
 fxCall('playerHurt', { x: player.pos.x, z: player.pos.z });
 if (player.dead) onPlayerDeath();
+}
+
+/** The Warden bar only shows when the hero is past the north door or close to the Warden. */
+function bossForHud() {
+const b = enemies.getBoss();
+if (!b) return null;
+const dx = b.pos.x - player.pos.x, dz = b.pos.z - player.pos.z;
+const near = dx * dx + dz * dz < 9 * 9;
+const door = world.getInfo().door;
+const pastDoor = !!door && player.pos.z < door.z - 1;
+if (!near && !pastDoor) return null;
+return b;
 }
 
 const enemyCtx = {
@@ -668,21 +680,27 @@ ui.pressButton(ui.buttons.attack, false);
 ui.pressButton(ui.buttons.dodge, false);
 }
 
-function enterRoom(roomId, opts = {}) {
-state.room = roomId;
-const def = world.loadRoom(roomId);
+/** Load the one planned level from its tiles and fill in the saved run state. */
+function enterLevel(opts = {}) {
+state.room = 0;
+wardenRoared = false;
+const f = state.flags || (state.flags = {});
+world.resetLevel({
+keyHeld: !!f.keyHeld,
+beaconLit: !!f.beaconLit,
+wardenDefeated: !!f.wardenDefeated,
+openedChests: f.openedChests || [],
+});
 loot.clear();
 fx.clear();
 fxCall('clear');
 slashGroup.visible = false;
-enemies.spawnRoom(def, state);
-ui.setRoom(def);
-if (!opts.silentBanner) ui.showBanner(`Room ${def.numeral}`, def.name);
+const level = world.getLevel();
+const spawns = world.getSpawns().filter((s) => !(s.warden && f.wardenDefeated));
+enemies.spawnRoom({ enemies: spawns, level: level.id }, state);
+ui.setLevel(level);
+if (!opts.silentBanner) ui.showBanner(STORY.level1.kicker, level.name);
 sfx('room');
-const list = Array.isArray(def.enemies) ? def.enemies : [];
-const bossHere = list.some((e) => e.type === 'warden'
-|| (e.type === 'boss' && !(state.flags && state.flags.bossDefeated)));
-if (bossHere) sfx('bossroar');
 saveNow();
 }
 
@@ -701,10 +719,14 @@ if (['warrior', 'rogue', 'mage', 'cleric'].includes(picked)) state.class = picke
 activeSlot = Math.max(0, save.mostRecentSlot());
 }
 hasRunStarted = true;
-world.syncOpenedChests(state.flags.openedChests || []);
-const def = world.ROOMS[state.room] || world.ROOMS[0];
+const f = state.flags || (state.flags = {});
+if (typeof f.keyHeld !== 'boolean') f.keyHeld = false;
+if (typeof f.wardenDefeated !== 'boolean') f.wardenDefeated = false;
+if (typeof f.beaconLit !== 'boolean') f.beaconLit = false;
+if (!Array.isArray(f.openedChests)) f.openedChests = [];
+const start = world.getInfo().start;
 if (!world.isWalkable(state.position.x, state.position.z, HERO_RADIUS)) {
-state.position = { x: def.spawn.x, z: def.spawn.z };
+state.position = { x: start.x, z: start.z };
 }
 victoryTimer = -1;
 saveDirty = false;
@@ -720,10 +742,10 @@ resetInput();
 player.resetForRun(state, state.position.x, state.position.z, Math.PI);
 fx.clear();
 fxCall('clear');
-enterRoom(state.room, { silentBanner: true });
-ui.showBanner(`Room ${def.numeral}`, def.name);
+enterLevel({ silentBanner: true });
+ui.showBanner(STORY.level1.kicker, world.getLevel().name);
 ui.updateHud(state, player);
-ui.updateBoss(enemies.getBoss());
+ui.updateBoss(bossForHud());
 ui.setDodgeReady(true);
 updateCamera(0.016, true);
 saveNow();
@@ -744,10 +766,11 @@ slashGroup.visible = false;
 resetInput();
 shell.closeSheets();
 activeSlot = save.getActiveSlot();
-const def = world.loadRoom(0);
-// For the title diorama the knight stands mid-room so torches and banners frame him.
-player.resetForRun(state, def.spawn.x, 1.4, Math.PI);
-ui.setRoom(def);
+world.resetLevel({});
+const start = world.getInfo().start;
+// For the title diorama the knight stands mid-hall so torches, pillars and the door frame him.
+player.resetForRun(state, start.x, start.z - 10, Math.PI);
+ui.setLevel(world.getLevel());
 ui.updateBoss(null);
 ui.showHud(false);
 ui.showTitle(save.readSave());
@@ -760,7 +783,7 @@ if (mode !== 'playing') return;
 mode = 'paused';
 resetInput();
 saveNow();
-ui.showPause(true, `Level ${state.level} · ${state.gold} gold · Room ${world.ROOMS[state.room].numeral}`);
+ui.showPause(true, `Level ${state.level} · ${state.gold} gold · ${world.getLevel().name}`);
 shell.showRunStats('pause', state);
 }
 
@@ -804,50 +827,49 @@ if (mode === 'dead') return;
 mode = 'dead';
 victoryTimer = -1;
 resetInput();
-// Wake at the gate next time; the current room is abandoned.
-const gate = world.ROOMS[0].spawn;
+// Wake at the start of the level; key, chest, door and beacon keep their state.
+const gate = world.getInfo().start;
 state.room = 0;
 state.position = { x: gate.x, z: gate.z };
 fx.burst({ x: player.pos.x, z: player.pos.z }, 0xff5a5a, 26, { y: 1.0, speed: 4, up: 4.5, life: 0.85, gravity: 8, size: 1.0, spread: 0.5 });
 addShake(0.6);
 saveNow();
 ui.updateHud(state, player);
-ui.updateBoss(enemies.getBoss());
+ui.updateBoss(bossForHud());
 ui.showDeath(true, `Level ${state.level} · ${state.gold} gold · ${state.bag.length} in your satchel`);
 shell.showRunStats('death', state);
 }
 
 function respawnAtGate() {
 if (mode !== 'dead') return;
-const def = world.ROOMS[0];
+const def = world.getInfo().start;
 state.room = 0;
-state.position = { x: def.spawn.x, z: def.spawn.z };
+state.position = { x: def.x, z: def.z };
 victoryTimer = -1;
-player.revive(def.spawn.x, def.spawn.z, Math.PI);
+player.revive(def.x, def.z, Math.PI);
 fx.clear();
 fxCall('clear');
 slashGroup.visible = false;
 ui.showDeath(false);
 mode = 'playing';
 resetInput();
-enterRoom(0, { silentBanner: true });
-ui.showBanner(`Room ${def.numeral}`, def.name);
+ui.showBanner(STORY.level1.kicker, world.getLevel().name);
 updateCamera(0.016, true);
 ui.updateHud(state, player);
-ui.updateBoss(enemies.getBoss());
+ui.updateBoss(bossForHud());
 ui.setDodgeReady(true);
 saveNow();
 }
 
-function showVictory() {
+/** The hero stepped through the open exit gate: show the "Level cleared" card. */
+function showLevelClear() {
 if (mode !== 'playing') return;
 mode = 'victory';
 victoryTimer = -1;
 player.calm = true;
 resetInput();
 saveNow();
-ui.showVictory(true, `Level ${state.level} · ${state.gold} gold · ${state.bag.length} in your satchel`);
-shell.showRunStats('victory', state);
+ui.showCleared(true, STORY.level1.clearedSummary + ` Level ${state.level} · ${state.gold} gold · ${state.bag.length} in your satchel`);
 }
 
 function requestNewRun() {
@@ -916,6 +938,13 @@ tone: 'primary',
 onConfirm: () => { beginRun(true); },
 });
 });
+if (ui.buttons.clearedTitle) {
+ui.buttons.clearedTitle.addEventListener('click', () => {
+ui.showCleared(false);
+player.calm = false;
+showTitle();
+});
+}
 
 // ------------------------------------------------------------ keyboard
 const keys = new Set();
@@ -1103,18 +1132,39 @@ input.dodge = false;
 if (mode !== 'playing') return;
 if (!player.dead) sfxLowHp(player.hp / Math.max(1, player.maxHp));
 
+if (!wardenRoared && bossForHud()) { wardenRoared = true; sfx('bossroar'); }
 enemyCtx.playerPos = player.pos;
 enemyCtx.playing = true;
 enemyCtx.playerDead = player.dead;
 enemies.update(dt, enemyCtx);
 if (mode !== 'playing') return;
 
-// Room transitions happen when the hero's center enters a new room.
-const rid = world.roomAt(player.pos.x, player.pos.z);
-if (rid >= 0 && rid !== state.room) {
-state.position.x = player.pos.x;
-state.position.z = player.pos.z;
-enterRoom(rid);
+// Minimap: mark the tiles the hero has walked.
+world.notePlayer(player.pos.x, player.pos.z);
+
+// The Ashen Key opens the north door.
+if (world.checkKey(player.pos)) {
+state.flags.keyHeld = true;
+world.openDoor();
+sfx('coin');
+ui.toast(STORY.level1.keyFound, { color: '#ffd35a', icon: 'spark' });
+ui.updateHud(state, player);
+saveNow();
+}
+// Bumping the closed door says what it needs.
+doorMsgTimer = Math.max(0, doorMsgTimer - dt);
+if (world.checkDoorBump(player.pos) && doorMsgTimer <= 0) {
+doorMsgTimer = 2.6;
+ui.toast(STORY.level1.doorLocked, { color: '#f2bf5b' });
+}
+// Touch the beacon after the Warden is dead: it lights and the exit gate opens.
+if (world.checkBeacon(player.pos)) {
+state.flags.beaconLit = true;
+sfx('levelup');
+addShake(0.22);
+ui.toast(STORY.level1.beaconLitToast, { color: '#ffb15a', icon: 'spark' });
+ui.updateHud(state, player);
+saveNow();
 }
 
 loot.update(dt, player.pos, true);
@@ -1123,9 +1173,8 @@ loot.update(dt, player.pos, true);
 const opened = world.checkChest(player.pos);
 if (opened) {
 state.flags.openedChests = world.getOpenedChests();
-// Spill the treasure toward the middle of the room so it is easy to reach.
-const room = world.ROOMS[state.room];
-let ix = (room.x1 + room.x2) / 2 - opened.x, iz = (room.z1 + room.z2) / 2 - opened.z;
+// Spill the treasure toward the middle of the map so it is easy to reach.
+let ix = -opened.x, iz = -opened.z;
 const il = Math.hypot(ix, iz) || 1;
 const spot = { x: opened.x + (ix / il) * 1.45, z: opened.z + (iz / il) * 1.45 };
 loot.spawnGold(spot, opened.loot.gold, { spread: 2.1, delay: 0.2 });
@@ -1139,9 +1188,10 @@ ui.toast('Chest opened!', { color: '#f2bf5b' });
 saveNow();
 }
 
-if (victoryTimer > 0) {
-victoryTimer -= dt;
-if (victoryTimer <= 0) showVictory();
+// Walking into the open exit gate ends the level.
+if (world.checkExit(player.pos)) {
+showLevelClear();
+return;
 }
 
 saveTimer -= dt;
@@ -1166,9 +1216,10 @@ updatePlaying(dt);
 if (mode === 'playing') {
 updateCamera(dt, false);
 ui.updateHud(state, player);
-ui.updateBoss(enemies.getBoss());
+ui.updateBoss(bossForHud());
 ui.setDodgeReady(player.rolling || player.dodgeCooldown <= 0);
 skillBar.update(player);
+minimap.update(world.getMap(), now);
 shell.tick(state);
 }
 }
@@ -1218,7 +1269,21 @@ continueRun: () => { const i = save.mostRecentSlot(); const loaded = i >= 0 ? sa
 slots: () => save.listSlots(),
 loadSlot: (i) => { const loaded = save.readSlot(i); if (!loaded) return false; activeSlot = i; state = loaded; beginRun(false, i); return true; },
 setSetting: (key, value) => shell.setSetting(key, value),
-enterRoom: (n) => { enterRoom(n, { silentBanner: false }); },
+enterRoom: () => { enterLevel({ silentBanner: false }); },
+levelInfo: () => world.getInfo(),
+hitEnemy: (enemy, amount) => hitEnemyDirect(enemy, amount, { heavy: true }),
+teleport: (x, z) => {
+player.pos.set(x, 0, z);
+player.vel.x = 0; player.vel.z = 0; player.knock.x = 0; player.knock.z = 0;
+state.position = { x, z };
+},
+teleportToTile: (c, r) => {
+const p = world.tileToWorld(c, r);
+player.pos.set(p.x, 0, p.z);
+player.vel.x = 0; player.vel.z = 0; player.knock.x = 0; player.knock.z = 0;
+state.position = { x: p.x, z: p.z };
+updateCamera(0.016, true);
+},
 grantXp: (amount) => {
 const gained = player.gainXp(state, amount);
 if (gained > 0) {
@@ -1245,24 +1310,7 @@ stats: () => ({
 calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
 geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
 }),
-gotoRoom: (n) => {
-const def = world.ROOMS[n];
-if (!def) return;
-if (mode === 'title') {
-hasRunStarted = true;
-ui.hideAllModals(); ui.hideTitle(); ui.showHud(true);
-mode = 'playing';
-resetInput();
-}
-player.pos.set(def.spawn.x, 0, def.spawn.z);
-player.vel.x = 0; player.vel.z = 0; player.knock.x = 0; player.knock.z = 0;
-state.room = n; state.position = { x: def.spawn.x, z: def.spawn.z };
-victoryTimer = -1;
-enterRoom(n, { silentBanner: true });
-ui.showBanner(`Room ${def.numeral}`, def.name);
-updateCamera(0.016, true);
-ui.updateHud(state, player); ui.updateBoss(enemies.getBoss());
-},
+
 hurtPlayer: (amount) => {
 player.invuln = 0; player.dodgeInvuln = 0;
 handlePlayerHit(amount, null, player.pos.x, player.pos.z - 1);
