@@ -1,7 +1,10 @@
 // Bladebound hub: Hearthhold. One small outside map built from tiles, no enemies.
-// Tile legend: '#' stone wall, 'X' cliff rail, '.' floor, 'F' fire pit, 'O' forge,
+// Tile legend: '#' stone wall, 'Y' low south parapet, 'X' cliff rail, '.' floor, 'F' fire pit, 'O' forge,
 // 'A' market stall, 'S' Mother Sael, 'D' Dorn, 'P' Pip, 'G' Ember Gate, 'M' mission board,
 // 'T' lamp post, 'c' crate, 'b' barrel.
+// The town is tight: Sael sits by the fire, Dorn at the forge and Pip at the stall,
+// all close to the fire pit. The Ember Gate and the board have their own open spot to the north,
+// and a gatehouse closes the south edge behind the entrance.
 
 import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
@@ -9,29 +12,27 @@ import { STORY } from './story.js';
 
 export const HUB_TILE = 2.0;
 export const HUB_ID = 'hearthhold';
-const COLS = 22;
-const ROWS = 15;
+const COLS = 20;
+const ROWS = 13;
 const MAP = [
-  'XXXXXXXXXXXXXXXXXXXXXX',
-  '##....T......T......##',
-  '##........G.........##',
-  '##...........M......##',
-  '##..................##',
-  '##.OOO..........AA..##',
-  '##.OOO..........AA..##',
-  '##..D....F.S....P...##',
-  '##.......T..........##',
-  '##..c...............##',
-  '##........b.........##',
-  '##..................##',
-  '##....T......T......##',
-  '##..................##',
-  '##########..##########',
+  'XXXXXXXXXXXXXXXXXXXX',
+  '##...T........T...##',
+  '##.......G........##',
+  '##..T.......M.....##',
+  '##...........AA...##',
+  '##.OO.....S..AA...##',
+  '##.OOD...F...P....##',
+  '##.............c..##',
+  '##..c..........b..##',
+  '##.....T.....T....##',
+  '##................##',
+  '##................##',
+  'YYYYYYYYY..YYYYYYYYY',
 ];
 const FLOOR_PALETTE = [0x3d4353, 0x4a5162, 0x565e72, 0x232833];
-const BLOCKED = new Set(['#', 'X', 'O', 'A', 'M', 'F', 'G']);
+const BLOCKED = new Set(['#', 'Y', 'X', 'O', 'A', 'M', 'F', 'G']);
 const NIGHT = 0x070b1c;
-const SPAWN = { x: -1, z: 12 };
+const SPAWN = { x: -1, z: 8 };
 
 let scene = null;
 let group = null;
@@ -130,21 +131,14 @@ function addBox(parent, w, h, d, color, x, y, z, opts) {
 }
 
 function buildFloor(g) {
-  const width = COLS * HUB_TILE;
-  const depth = ROWS * HUB_TILE;
-  const floor = models.makeFloor(width, depth, FLOOR_PALETTE, 5);
+  const floor = models.makeFloor(COLS * HUB_TILE, ROWS * HUB_TILE, FLOOR_PALETTE, 5);
   g.add(floor);
   // Dark cliff drop past every edge of the terrace, so no camera angle shows empty space.
   const abyss = new THREE.Mesh(new THREE.PlaneGeometry(280, 420), lam(0x050812));
   abyss.rotation.x = -Math.PI / 2;
   abyss.position.set(0, -7, -20);
   g.add(abyss);
-  // Lower rock shelf south of the entrance so the camera behind the hero sees stone, not empty sky.
-  addBox(g, width, 1.0, 20, 0x1b2233, 0, -0.62, depth / 2 + 10);
-  addBox(g, width + 0.4, 0.3, 0.8, 0x2a3346, 0, -0.02, depth / 2 + 0.4);
-  addBox(g, 6, 0.8, 12, 0x141a29, -14, -1.3, depth / 2 + 16);
-  addBox(g, 7, 0.9, 10, 0x141a29, 13, -1.35, depth / 2 + 13);
-  // Far cliff wall, then the night sky rising behind it (dusk glow at the horizon, deep blue above).
+  // Far cliff wall north of the gate, then the night sky rising behind it.
   const ridge = new THREE.Mesh(new THREE.BoxGeometry(220, 10, 10), new THREE.MeshBasicMaterial({ color: 0x0d1730, fog: false }));
   ridge.position.set(0, -3.5, -66);
   g.add(ridge);
@@ -307,7 +301,6 @@ function buildStall(g) {
   addBox(root, 1.62, 0.1, 0.12, woodDark, 0, 2.64, 1.9);
   addBox(root, 1.62, 0.1, 0.12, woodDark, 0, 1.96, 1.9);
   g.add(root);
-  colliders.push({ x: cx, z: cz, r: 0.1 });
   // Block the stall table footprint with three small circles.
   for (const dx of [-1.2, 0, 1.2]) colliders.push({ x: cx + dx, z: cz + 0.1, r: 0.9 });
   for (const sx of [-2.1, 2.1]) for (const sz of [-1.7, 1.7]) colliders.push({ x: cx + sx, z: cz + sz, r: 0.28 });
@@ -366,33 +359,327 @@ function buildBoard(g) {
   targets.push({ id: 'board', name: STORY.hub.boardName, prompt: STORY.hub.boardPrompt, kind: 'gate', x: t.x, z: t.z, radius: 2.9 });
 }
 
+// ---------------------------------------------------------------- town decor
+function crateAt(g, x, z, rot = 0, r = 0.62) {
+  const c = models.makeCrate();
+  c.position.set(x, 0, z);
+  c.rotation.y = rot;
+  g.add(c);
+  colliders.push({ x, z, r });
+}
+
+function barrelAt(g, x, z) {
+  const b = models.makeBarrel();
+  b.position.set(x, 0, z);
+  g.add(b);
+  colliders.push({ x, z, r: 0.54 });
+}
+
+function logBench(g, x, z, rot) {
+  const root = new THREE.Group();
+  root.position.set(x, 0, z);
+  root.rotation.y = rot;
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.9, 8), lam(0x6a4527));
+  seat.rotation.z = Math.PI / 2;
+  seat.position.y = 0.5;
+  seat.receiveShadow = true;
+  root.add(seat);
+  for (const sx of [-0.6, 0.6]) {
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.3, 6), lam(0x4a3220));
+    foot.position.set(sx, 0.15, 0);
+    root.add(foot);
+  }
+  g.add(root);
+  const c = Math.cos(rot) * 0.55, s = Math.sin(rot) * 0.55;
+  colliders.push({ x: x - c, z: z - s, r: 0.42 }, { x: x + c, z: z + s, r: 0.42 });
+}
+
+function woodpile(g, x, z, rot) {
+  const root = new THREE.Group();
+  root.position.set(x, 0, z);
+  root.rotation.y = rot;
+  const rows = [[-0.58, 0], [0, 0], [0.58, 0], [-0.29, 0.47], [0.29, 0.47], [0, 0.92]];
+  for (const [lx, ly] of rows) {
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 1.7, 7), lam(ly > 0.6 ? 0x7a4f2c : 0x5e3d22));
+    log.rotation.z = Math.PI / 2;
+    log.position.set(0, 0.26 + ly, lx);
+    log.receiveShadow = true;
+    root.add(log);
+  }
+  g.add(root);
+  colliders.push({ x, z, r: 0.95 });
+}
+
+function buildAnvil(g, x, z) {
+  const root = new THREE.Group();
+  root.position.set(x, 0, z);
+  root.rotation.y = 0.35;
+  const iron = 0x3a4150, ironTop = 0x6d7d97;
+  addBox(root, 0.62, 0.16, 0.56, 0x4a3220, 0, 0.08, 0);
+  addBox(root, 0.46, 0.5, 0.42, iron, 0, 0.41, 0);
+  addBox(root, 1.02, 0.24, 0.46, ironTop, 0, 0.78, 0);
+  const horn = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 6), lam(ironTop));
+  horn.rotation.z = -Math.PI / 2;
+  horn.position.set(0.74, 0.78, 0);
+  root.add(horn);
+  addBox(root, 0.34, 0.1, 0.12, iron, -0.28, 0.92, 0.06);
+  g.add(root);
+  colliders.push({ x, z, r: 0.6 });
+}
+
+function buildRack(g, x, z) {
+  const root = new THREE.Group();
+  root.position.set(x, 0, z);
+  root.rotation.y = 0.2;
+  const wood = 0x5b3b28, woodDark = 0x3f2a1b;
+  for (const sx of [-1.05, 1.05]) addBox(root, 0.18, 2.2, 0.18, woodDark, sx, 1.1, 0);
+  for (const y of [0.5, 1.6]) addBox(root, 2.3, 0.14, 0.16, wood, 0, y, 0);
+  addBox(root, 2.3, 0.16, 0.4, woodDark, 0, 2.24, 0);
+  const steel = lam(0x9aa8bd), steelDark = lam(0x5b677a), gold = lam(0xc8963e);
+  // Two swords and a spear hung on the rail.
+  for (const [bx, lean] of [[-0.62, 0.1], [0.06, -0.08]]) {
+    const sw = new THREE.Group();
+    sw.position.set(bx, 1.02, 0.14);
+    sw.rotation.z = lean;
+    addBox(sw, 0.11, 1.25, 0.05, 0, 0, 0.1, 0);
+    sw.children[sw.children.length - 1].material = steel;
+    addBox(sw, 0.34, 0.1, 0.1, 0, 0, 0.76, 0, {});
+    sw.children[sw.children.length - 1].material = gold;
+    addBox(sw, 0.08, 0.32, 0.08, 0, 0, 0.96, 0);
+    sw.children[sw.children.length - 1].material = steelDark;
+    root.add(sw);
+  }
+  addBox(root, 0.07, 2.1, 0.07, 0, 0.68, 1.06, 0).material = wood;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.36, 5), steel);
+  tip.position.set(0.68, 2.28, 0);
+  root.add(tip);
+  // A small round shield.
+  const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 10), steelDark);
+  shield.rotation.x = Math.PI / 2;
+  shield.position.set(0.68, 0.72, 0.2);
+  root.add(shield);
+  const boss = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 4), gold);
+  boss.position.set(0.68, 0.72, 0.26);
+  root.add(boss);
+  g.add(root);
+  colliders.push({ x, z, r: 0.8 });
+}
+
+function bannerAt(g, x, y, z, color, w, h) {
+  const root = new THREE.Group();
+  root.position.set(x, y, z);
+  addBox(root, w + 0.28, 0.12, 0.14, 0x3f2a1b, 0, h / 2 + 0.06, 0);
+  addBox(root, w, h, 0.07, color, 0, 0, 0);
+  addBox(root, w * 0.52, h * 0.4, 0.1, 0xf2e2bf, 0, h * 0.06, 0.01);
+  addBox(root, w * 0.24, h * 0.24, 0.12, 0xc8963e, 0, h * 0.06, 0.02);
+  // Split tails at the bottom.
+  addBox(root, w * 0.34, h * 0.16, 0.07, color, -w * 0.32, -h / 2 - h * 0.08, 0);
+  addBox(root, w * 0.34, h * 0.16, 0.07, color, w * 0.32, -h / 2 - h * 0.08, 0);
+  g.add(root);
+  return root;
+}
+
+function buildRug(g, x, z, rot, w, d) {
+  const root = new THREE.Group();
+  root.position.set(x, 0.02, z);
+  root.rotation.y = rot;
+  addBox(root, w, 0.035, d, 0x7d2a2f, 0, 0, 0);
+  addBox(root, w - 0.5, 0.04, d - 0.5, 0xa8383a, 0, 0.005, 0);
+  addBox(root, w - 1.0, 0.045, d - 1.0, 0x6d2529, 0, 0.01, 0);
+  for (const sx of [-(w / 2 - 0.16), w / 2 - 0.16]) addBox(root, 0.16, 0.045, d - 0.2, 0xe2d2b0, sx, 0.012, 0);
+  g.add(root);
+}
+
+function buildCart(g, x, z, rot) {
+  const root = new THREE.Group();
+  root.position.set(x, 0, z);
+  root.rotation.y = rot;
+  const wood = 0x6a4527, woodDark = 0x3f2a1b;
+  addBox(root, 1.9, 0.16, 1.05, wood, 0, 0.78, 0);
+  for (const sz of [-0.5, 0.5]) addBox(root, 1.9, 0.42, 0.1, woodDark, 0, 1.03, sz);
+  addBox(root, 0.1, 0.42, 1.05, woodDark, -0.92, 1.03, 0);
+  // Handles.
+  for (const sz of [-0.34, 0.34]) addBox(root, 1.1, 0.09, 0.09, woodDark, 1.35, 0.86, sz);
+  // Wheels.
+  for (const sz of [-0.62, 0.62]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.12, 12), lam(woodDark));
+    wheel.rotation.x = Math.PI / 2;
+    wheel.position.set(-0.15, 0.46, sz);
+    root.add(wheel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.18, 8), lam(0x8a8f9a));
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(-0.15, 0.46, sz);
+    root.add(hub);
+  }
+  // A crate and a sack riding in the cart.
+  addBox(root, 0.56, 0.5, 0.56, 0x7a5632, -0.45, 1.1, -0.12);
+  addBox(root, 0.5, 0.34, 0.44, 0xc9b48a, 0.35, 1.03, 0.1);
+  // Props under the cart.
+  addBox(root, 1.7, 0.12, 0.12, woodDark, -0.15, 0.72, 0);
+  g.add(root);
+  colliders.push({ x, z, r: 1.15 });
+}
+
+function buildShrine(g, x, z) {
+  const root = new THREE.Group();
+  root.position.set(x, 0, z);
+  const stone = 0x4d5870, stoneDark = 0x333c4e;
+  addBox(root, 1.9, 0.24, 1.5, stoneDark, 0, 0.12, 0);
+  addBox(root, 1.5, 0.26, 1.15, stone, 0, 0.37, 0);
+  addBox(root, 1.1, 1.35, 0.34, stoneDark, 0, 1.17, -0.42);
+  addBox(root, 1.34, 0.2, 0.44, stone, 0, 1.94, -0.42);
+  // Small carved stone with a glowing ember bowl in front of it.
+  addBox(root, 0.5, 0.5, 0.5, stoneDark, 0, 0.74, 0.12);
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.22, 0.22, 8), lam(0x2f3644));
+  bowl.position.set(0, 1.08, 0.12);
+  root.add(bowl);
+  const ember = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 0), lam(0xffb04a, { emissive: 0xff7a22, emissiveIntensity: 1.25 }));
+  ember.position.set(0, 1.24, 0.12);
+  root.add(ember);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 5), lam(0xffd35a, { emissive: 0xffb52e, emissiveIntensity: 1.2 }));
+  flame.position.set(0, 1.5, 0.12);
+  root.add(flame);
+  flames.push({ flame, base: 0.8, phase: 1.9, bob: true, y: 1.5 });
+  // Two candles and a small offering bowl on the step.
+  for (const sx of [-0.62, 0.62]) {
+    addBox(root, 0.12, 0.34, 0.12, 0xe7dcc0, sx, 0.67, 0.32);
+    addBox(root, 0.06, 0.12, 0.06, 0xffd35a, sx, 0.9, 0.32, { emissive: 0xffb52e, emissiveIntensity: 1.1 });
+  }
+  const light = new THREE.PointLight(0xffb668, 6, 7, 2);
+  light.position.set(0, 1.9, 0.5);
+  root.add(light);
+  lights.push({ light, base: 6, phase: 1.2 });
+  g.add(root);
+  colliders.push({ x, z: z - 0.1, r: 1.0 });
+}
+
+/** The south edge: a rock apron, cliff rocks and a gatehouse with two towers so the frame is full. */
+function buildSouthEdge(g) {
+  const stone = 0x3d475d, stoneTop = 0x46516a, stoneDark = 0x2c3446, stoneLight = 0x66748f, rock = 0x222a3c, rockDark = 0x1a2131;
+  // Rock apron south of the map, so no abyss shows through the entrance gap.
+  addBox(g, 72, 0.9, 6.4, rockDark, 0, -0.55, 15.9);
+  addBox(g, 3.6, 0.08, 4.4, 0x39415a, 0, -0.07, 15.2);
+  // Cliff rocks round the apron.
+  const rocks = [[-12.0, 16.6, 1.3], [-14.5, 14.6, 1.6], [12.0, 16.6, 1.3], [14.5, 14.6, 1.6], [-19.5, 16.4, 2.0], [19.2, 16.2, 1.9], [-15.5, 18.4, 1.8], [15.5, 18.4, 1.8]];
+  for (const [rx, rz, rs] of rocks) {
+    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), lam(rock));
+    m.position.set(rx, rs * 0.45 - 0.05, rz);
+    m.rotation.set(rx * 0.7, rz * 0.5, rx * 0.3);
+    m.receiveShadow = true;
+    g.add(m);
+  }
+  // Low outer cliff walls far left and right so the frame corners stay filled.
+  addBox(g, 20, 9, 18, rockDark, -29, -1.2, 21);
+  addBox(g, 20, 9, 18, rockDark, 29, -1.2, 21);
+
+  // Gatehouse: curtain wall with an arched gateway, two towers, battlements and braziers.
+  const front = 14.2;
+  const tz = front + 2.2;
+  // Curtain wall (two wings) with a dark cap strip, plus the arch block in the middle.
+  for (const side of [-1, 1]) {
+    addBox(g, 14.2, 3.5, 4.0, stone, side * 9.6, 1.6, tz);
+    addBox(g, 14.2, 0.24, 4.1, stoneTop, side * 9.6, 3.47, tz);
+  }
+  addBox(g, 5.2, 2.2, 4.0, stoneDark, 0, 3.2, tz);
+  addBox(g, 5.4, 0.24, 4.1, stoneTop, 0, 4.42, tz);
+  // Dark inside the arch so the gateway reads as a deep mouth.
+  addBox(g, 4.7, 2.0, 0.3, 0x05080f, 0, 0.85, front + 3.4);
+  // Portcullis bars on both faces of the gateway.
+  for (const fz of [front + 0.4, front + 3.6]) {
+    for (let i = 0; i < 5; i++) addBox(g, 0.1, 1.9, 0.1, 0x1c2331, -1.6 + i * 0.8, 1.02, fz);
+    for (const y of [0.5, 1.55]) addBox(g, 4.4, 0.1, 0.12, 0x1c2331, 0, y, fz);
+  }
+  // Two steps up to the gateway on the town side.
+  addBox(g, 5.0, 0.24, 1.3, stoneLight, 0, 0.05, front - 0.55);
+  addBox(g, 4.6, 0.22, 0.9, stoneDark, 0, 0.16, front - 0.2);
+  // Battlements along both edges of the wall top.
+  for (const mz of [front + 0.45, front + 3.95]) {
+    for (let i = 0; i < 13; i++) {
+      const mx = -15.6 + i * 2.6;
+      if (Math.abs(mx) < 3.4 || Math.abs(Math.abs(mx) - 7.5) < 2.6) continue;
+      addBox(g, 1.25, 0.62, 0.62, stoneLight, mx, 3.9, mz);
+    }
+  }
+  // Merlons across the arch block top.
+  for (const mx of [-1.9, 0, 1.9]) addBox(g, 1.15, 0.62, 0.62, stoneLight, mx, 4.85, front + 0.45);
+
+  // Two square towers with pyramid roofs.
+  for (const side of [-1, 1]) {
+    const tx = side * 7.5;
+    addBox(g, 5.0, 6.2, 5.0, stone, tx, 2.95, tz);
+    addBox(g, 5.3, 0.26, 5.3, stoneTop, tx, 6.08, tz);
+    for (const [mx, mz] of [[-2.0, -2.0], [2.0, -2.0], [-2.0, 2.0], [2.0, 2.0], [0, -2.0], [0, 2.0]]) {
+      addBox(g, 1.2, 0.62, 0.62, stoneLight, tx + mx, 6.5, tz + mz);
+    }
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.5, 2.6, 4), lam(0x2a3144));
+    roof.rotation.y = Math.PI / 4;
+    roof.position.set(tx, 7.75, tz);
+    g.add(roof);
+    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.9, 5), lam(0xc8963e));
+    finial.position.set(tx, 9.45, tz);
+    g.add(finial);
+    // Arrow slits and banners on the town face and on the south face.
+    addBox(g, 0.26, 1.1, 0.12, 0x0a0f1a, tx, 3.3, tz - 2.56);
+    addBox(g, 0.26, 1.1, 0.12, 0x0a0f1a, tx, 3.3, tz + 2.56);
+    bannerAt(g, tx, 3.0, tz - 2.6, 0xb52b3d, 1.5, 2.4);
+    const back = bannerAt(g, tx, 3.2, tz + 2.6, 0xb52b3d, 1.5, 2.4);
+    back.rotation.y = Math.PI;
+  }
+  // Braziers beside the gateway, on the town side and on the south side.
+  for (const side of [-1, 1]) {
+    for (const bz of [front - 0.4, front + 4.8]) {
+      const bx = side * 3.6;
+      addBox(g, 0.34, 1.55, 0.34, 0x2c3548, bx, 0.75, bz);
+      addBox(g, 0.84, 0.3, 0.84, 0x3a4150, bx, 1.66, bz);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.9, 6), lam(0xff8a2e, { emissive: 0xff5a12, emissiveIntensity: 1.15 }));
+      flame.position.set(bx, 2.2, bz);
+      g.add(flame);
+      flames.push({ flame, base: 1, phase: side * 1.1 + bz, bob: true, y: 2.2 });
+    }
+    const light = new THREE.PointLight(0xffa050, 13, 12, 2);
+    light.position.set(side * 3.6, 2.6, front + 2.2);
+    g.add(light);
+    lights.push({ light, base: 13, phase: 1.4 + side });
+  }
+  // Banners on the north wall, either side of the gate.
+  bannerAt(g, -5.6, 2.2, -10.86, 0xb52b3d, 1.15, 1.85);
+  bannerAt(g, 3.4, 2.2, -10.86, 0x2f4f7a, 1.15, 1.85);
+}
+
 function buildProps(g) {
-  for (const t of findTiles('c')) {
-    const crate = models.makeCrate();
-    crate.position.set(t.x, 0, t.z);
-    crate.rotation.y = (t.c * 0.7) % 0.6;
-    g.add(crate);
-    colliders.push({ x: t.x, z: t.z, r: 0.62 });
+  for (const t of findTiles('c')) crateAt(g, t.x, t.z, (t.c * 0.7) % 0.6);
+  for (const t of findTiles('b')) barrelAt(g, t.x, t.z);
+  // Forge corner: anvil, weapon rack, quench barrel and a woodpile.
+  const forge = findTiles('O');
+  let fx = 0, fz = 0;
+  for (const t of forge) { fx += t.x; fz += t.z; }
+  fx /= forge.length; fz /= forge.length;
+  buildAnvil(g, fx + 1.6, fz - 1.7);
+  buildRack(g, fx - 1.9, fz + 3.4);
+  barrelAt(g, fx - 2.6, fz - 1.0);
+  // Fire pit: log benches round the fire, a log stack and a woodpile.
+  const fire = findTile('F');
+  if (fire) {
+    logBench(g, fire.x - 2.2, fire.z + 1.55, 1.05);
+    logBench(g, fire.x - 2.2, fire.z - 1.55, -1.05);
+    logBench(g, fire.x + 1.9, fire.z + 1.9, -0.75);
+    woodpile(g, fire.x - 3.9, fire.z + 0.4, 0.25);
   }
-  for (const t of findTiles('b')) {
-    const barrel = models.makeBarrel();
-    barrel.position.set(t.x, 0, t.z);
-    g.add(barrel);
-    colliders.push({ x: t.x, z: t.z, r: 0.54 });
-  }
-  // A couple of extra crates and barrels beside the stall, outside the walking lanes.
+  // Stall corner: rug in front of the stall, extra crates and a barrel.
   const stall = findTiles('A');
   if (stall.length) {
-    const px = Math.max(...stall.map((t) => t.x)) + 2.0, pz = (Math.min(...stall.map((t) => t.z)) + Math.max(...stall.map((t) => t.z))) / 2 + 1.2;
-    const c1 = models.makeCrate(); c1.position.set(px - 0.5, 0, pz + 0.3); c1.rotation.y = 0.3; g.add(c1);
-    const b1 = models.makeBarrel(); b1.position.set(px + 0.6, 0, pz + 0.1); g.add(b1);
-    colliders.push({ x: px - 0.5, z: pz + 0.3, r: 0.62 }, { x: px + 0.6, z: pz + 0.1, r: 0.54 });
+    const sx = (Math.min(...stall.map((t) => t.x)) + Math.max(...stall.map((t) => t.x))) / 2;
+    const sz = (Math.min(...stall.map((t) => t.z)) + Math.max(...stall.map((t) => t.z))) / 2;
+    buildRug(g, sx, sz + 2.9, 0, 4.6, 2.1);
+    addBox(g, 0.5, 0.4, 0.5, 0xb59a6a, sx - 1.4, 0.22, sz + 2.9);
+    addBox(g, 0.44, 0.3, 0.44, 0x7a4a2a, sx + 0.9, 0.17, sz + 2.7);
+    crateAt(g, sx + 3.5, sz - 1.6, 0.35);
+    crateAt(g, sx + 3.2, sz + 0.2, -0.2);
+    barrelAt(g, sx + 3.0, sz + 1.7);
   }
-  for (const t of findTiles('P')) {
-    // Weathered flagpole with a small banner near the gate side, purely decoration.
-    const pole = addBox(g, 0.1, 3.4, 0.1, 0x3f2a1b, t.x - 1.4, 1.7, t.z - 3.1);
-    pole.receiveShadow = false;
-  }
+  // Cart by the market side, shrine in the north-west corner.
+  buildCart(g, 12.6, -5.0, -0.5);
+  buildShrine(g, -12.0, -8.4);
 }
 
 // ---------------------------------------------------------------- villagers
@@ -498,8 +785,10 @@ export function initHub(sceneArg) {
   scene.add(group);
   buildFloor(group);
   mergedBoxes(group, '#', 0x4a5468, 3.0, 0, 0x62718d);
+  mergedBoxes(group, 'Y', 0x4a5468, 1.1, 0, 0x62718d);
   mergedBoxes(group, 'X', 0x384256, 0.95, 0, 0x56657f);
   buildSky(group);
+  buildSouthEdge(group);
   buildGate(group);
   buildBoard(group);
   buildFire(group, findTile('F'));
