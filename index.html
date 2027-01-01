@@ -12,6 +12,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./css/style.css">
   <link rel="stylesheet" href="./css/char-window.css">
+  <link rel="stylesheet" href="./css/map.css">
   <!-- Import map for the GLB pipeline (js/glb.js). The game's own relative imports are unchanged. -->
   <script type="importmap">
     {
@@ -70,10 +71,16 @@
       </section>
 
       <div class="room-plaque" aria-live="polite">
-        <span id="room-kicker" class="room-kicker">Emberdeep · Room I</span>
+        <span id="room-kicker" class="room-kicker">Emberdeep</span>
         <strong id="room-name" class="room-name">The Ashen Gate</strong>
-        <span id="objective" class="objective">Descend to the Throne of Ash</span>
+        <span id="objective" class="objective">Light the beacon. Find the Ashen Key.</span>
+        <span class="goal-chips">
+          <span id="key-state" class="goal-chip">Key: not found</span>
+          <span id="beacon-state" class="goal-chip">Beacon: dark</span>
+        </span>
       </div>
+
+      <canvas id="minimap" class="minimap" width="236" height="186" role="img" aria-label="Level map"></canvas>
 
       <div class="top-actions">
         <div class="gold-pill" aria-label="Gold">
@@ -92,7 +99,7 @@
       <div id="boss-bar" class="boss-bar is-hidden" aria-live="polite">
         <div class="boss-row">
           <svg class="icon boss-icon" aria-hidden="true"><use href="#i-crown"></use></svg>
-          <span id="boss-name" class="boss-name">The Hollow King</span>
+          <span id="boss-name" class="boss-name">The Bone Warden</span>
           <span id="boss-hp-text" class="boss-hp-text"></span>
         </div>
         <div class="meter boss-meter"><div id="boss-fill" class="meter-fill"></div></div>
@@ -128,8 +135,8 @@
     </div>
 
     <div id="room-banner" class="room-banner" aria-live="polite">
-      <span id="room-banner-kicker" class="banner-kicker">Room I</span>
-      <strong id="room-banner-title" class="banner-title">The Ashen Gate</strong>
+      <span id="room-banner-kicker" class="banner-kicker">The Ashen Gate</span>
+      <strong id="room-banner-title" class="banner-title">Light the beacon</strong>
     </div>
 
     <div id="levelup-banner" class="levelup-banner" aria-live="polite">
@@ -144,7 +151,7 @@
       <div class="title-content">
         <p class="title-eyebrow"><span></span> A dungeon hack &amp; slash <span></span></p>
         <h1 class="logo" aria-label="Bladebound"><span class="logo-blade">BLADE</span><span class="logo-bound">BOUND</span></h1>
-        <p class="title-tagline">Eight chambers. One buried king.<br>Take up your blade.</p>
+        <p class="title-tagline">Three beacons are dark. One still burns.<br>Take up your blade.</p>
         <div class="title-actions">
           <button id="btn-new" type="button" class="btn btn-primary btn-big">
             <svg class="icon" aria-hidden="true"><use href="#i-sword"></use></svg>
@@ -217,7 +224,7 @@
           <button id="btn-pause-bag" type="button" class="btn btn-ghost">Character &amp; Inventory</button>
           <button id="btn-start-over" type="button" class="btn btn-danger-ghost">Start Over</button>
         </div>
-        <p class="overlay-fine">Your run saves automatically at each room and whenever you find loot.</p>
+        <p class="overlay-fine">Your run saves automatically as you play.</p>
       </div>
     </section>
 
@@ -247,6 +254,20 @@
           <button id="btn-victory-new" type="button" class="btn btn-ghost">New Game</button>
         </div>
         <p class="overlay-fine">The throne room's treasure is yours. Loot the ashes before you leave.</p>
+      </div>
+    </section>
+
+    <!-- ================= LEVEL CLEARED ================= -->
+    <section id="level-clear-screen" class="screen overlay-screen is-hidden" aria-label="Level cleared" aria-hidden="true">
+      <div class="overlay-card">
+        <div class="overlay-emblem gold"><svg class="icon" aria-hidden="true"><use href="#i-crown"></use></svg></div>
+        <span class="eyebrow">The Ashen Gate</span>
+        <h2>Level cleared</h2>
+        <p id="level-clear-summary" class="overlay-sub">The beacon burns again.</p>
+        <div class="overlay-actions">
+          <button id="btn-level-clear-title" type="button" class="btn btn-primary btn-big">Back to the title</button>
+        </div>
+        <p class="overlay-fine">The way home opens. Hearthhold and the next levels are coming next.</p>
       </div>
     </section>
 
