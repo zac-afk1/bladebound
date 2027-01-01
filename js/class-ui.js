@@ -177,7 +177,8 @@ function buildSkillButton() {
       const game = api();
       if (!game || game.mode !== 'playing') return;
       const p = game.player;
-      if (!p || !p.cls || !p.cls.skill) return;
+      if (!p || !p.cls) return;
+      if (typeof p.canUsePrimarySkill === 'function' ? !p.canUsePrimarySkill() : !p.cls.skill) return;
       p.queueSkill();
     });
     skillBtn.addEventListener('pointerup', release);
@@ -226,7 +227,8 @@ function onKeyDown(e) {
   const game = api();
   if (!game || game.mode !== 'playing') return;
   const p = game.player;
-  if (!p || !p.cls || !p.cls.skill) return;
+  if (!p || !p.cls) return;
+  if (typeof p.canUsePrimarySkill === 'function' ? !p.canUsePrimarySkill() : !p.cls.skill) return;
   e.preventDefault();
   p.queueSkill();
   flashSkillButton();
@@ -240,15 +242,16 @@ function tick() {
   const p = game.player;
   if (!p || !p.cls) return;
   const cls = p.cls;
-
-  if (lastClass !== cls.id) {
-    lastClass = cls.id;
+  const state = p.getSkillState ? p.getSkillState() : { available: false };
+  // The icon and name follow the primary skill: the base skill, or the warrior's first active.
+  const iconKey = `${cls.id}:${state.id || ''}:${state.available ? 1 : 0}`;
+  if (lastClass !== iconKey) {
+    lastClass = iconKey;
     const iconWrap = skillBtn.querySelector('.skill-icon');
-    if (iconWrap) iconWrap.innerHTML = cls.icon;
-    skillBtn.setAttribute('aria-label', cls.skill ? `Skill: ${cls.skill.name}` : 'No skill');
+    if (iconWrap) iconWrap.innerHTML = state.available && state.icon ? state.icon : cls.icon;
+    skillBtn.setAttribute('aria-label', state.available && state.name ? `Skill: ${state.name}` : 'No skill');
   }
 
-  const state = p.getSkillState ? p.getSkillState() : { available: false };
   const noSkill = !state.available;
   if (noSkill !== lastNoSkill) {
     lastNoSkill = noSkill;
@@ -267,6 +270,8 @@ function tick() {
   skillBtn.style.setProperty('--cool', `${(state.frac * 360).toFixed(1)}deg`);
   const count = skillBtn.querySelector('.skill-count');
   if (count) count.textContent = cooling ? String(state.cooldownLeft) : '';
+  const label = skillBtn.querySelector('.skill-label');
+  if (label && state.name) label.textContent = state.name.length > 9 ? 'Skill' : state.name;
 }
 
 // ---------------------------------------------------------------- boot
