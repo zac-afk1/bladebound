@@ -428,5 +428,6 @@ export function makeExtraModel(kind) {
   if (kind === 'cantor') return makeWarden();
   if (kind === 'crystal') return makeBrute();
   if (kind === 'forge') return makeBrute();
+  if (kind === 'crypt') return makeBrute();
   return null;
 }

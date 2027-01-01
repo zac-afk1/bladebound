@@ -98,6 +98,16 @@ export const ENEMY_TYPES = {
     slam: { radius: 3.4, damage: 30 }, ringRadius: 3.4, ringColor: 0xff8a3c,
     scale: 1.9, tint: 0xc98a5c, tintGlow: 0x6b2606,
   },
+  // Level 6 boss: the black knight again, dark iron with a cold blue plume, as big as the
+  // Forge Warden. One slow ground slam (1.2 s wind-up, 32 damage).
+  crypt: {
+    kind: 'crypt', name: 'The Warden Smith', hp: 350, speed: 1.8, damage: 32, range: 2.8, radius: 1.0,
+    aggro: 22, xp: 230, windup: 1.2, recover: 1.25, cooldown: 1.05, gold: [52, 68], gearChance: 1,
+    burst: 0x9fe8ff, hover: 0, knockScale: 0.05, miniBoss: true, staggerResist: true,
+    slam: { radius: 3.4, damage: 32 }, ringRadius: 3.4, ringColor: 0x8fe6ff,
+    scale: 1.9, tint: 0x4a5f73, tintGlow: 0x1a3a52,
+    recolor: { key: 'crypt', body: 0x36444f, accent: 0x7fe0ff },
+  },
   boss: {
     kind: 'boss', name: 'The Hollow King', hp: 190, speed: 2.15, damage: 14, range: 2.45, radius: 0.9,
     aggro: 20, xp: 120, windup: 0.62, recover: 0.95, cooldown: 0.62, gold: [32, 42], gearChance: 1,
@@ -759,7 +769,7 @@ export class Enemy {
         m.position.set(Math.cos(a) * m.userData.radius, m.userData.baseY + Math.sin(a * 1.7) * 0.16, Math.sin(a) * m.userData.radius);
       }
       this.root.position.y = y;
-    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald' || this.kind === 'cantor' || this.kind === 'crystal' || this.kind === 'forge') {
+    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald' || this.kind === 'cantor' || this.kind === 'crystal' || this.kind === 'forge' || this.kind === 'crypt') {
       // Heavy walkers: brute slam and warden slam / lunge share one rig.
       const isBrute = this.kind === 'brute';
       const rate = isBrute ? 4.8 : 6.4;

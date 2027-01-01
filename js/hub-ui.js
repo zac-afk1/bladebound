@@ -143,7 +143,8 @@ export function createHubUI(opts = {}) {
 
   function hubGoal(state) {
     const cleared = (state && state.progress && state.progress.cleared) || [];
-    if (cleared.includes('ember-forge')) return H.goalDone;
+    if (cleared.includes('wardens-crypt')) return H.goalDone;
+    if (cleared.includes('ember-forge')) return H.goalCrypt;
     if (cleared.includes('crystal-hollow')) return H.goalEmber;
     if (cleared.includes('ossuary')) return H.goalCrystal;
     if (cleared.includes('hall-of-bones')) return H.goalOssuary;

@@ -5,6 +5,8 @@
 // crystal (level 4): ice caves, cold blue-white stone, ice stalagmites, frost and crevasses.
 // ember (level 5): the forge below, dark basalt and iron, a warm floor with ember glow
 // lines, anvils, slag piles and lava channels with glowing edges.
+// crypt (level 6): the stone crypt below the forge, where the Wardens were made. Dark
+// blue-green stone, cold torch light, tomb niches, candle ledges, statues, iron grilles.
 // Theme props are drawn in code with instanced meshes, so the draw cost stays low.
 
 import * as THREE from './vendor/three.module.js';
@@ -96,14 +98,14 @@ export const THEMES = {
     wall: 0x3b3138,
     wallCap: 0x716360,
     decor: 'ember',
-    // A lava channel: a hot bright edge (the lip glows), then the dark molten floor far
-    // below, like the crevasse drop in the other themes.
-    chasmLip: 0xff7a1e,
-    chasmLipEmissive: 0xff5a10,
-    chasmLipGlow: 0.9,
-    chasmSheen: 0x6a1a08,
-    chasmEmissive: 0x4a1204,
-    chasmGlow: 1.0,
+    // A lava channel: a dark crust lip (broken by crust chunks and bright cracks in the
+    // ember decor), then a dark drop far below with a warm glow near the inner edges.
+    chasmLip: 0x1c1310,
+    chasmLipEmissive: 0x1e0a04,
+    chasmLipGlow: 0.35,
+    chasmSheen: 0x0d0605,
+    chasmEmissive: 0x160603,
+    chasmGlow: 0.7,
     chasmRimY: 0.035,
     chasmY: 0.06,
     chasmInset: 1.0,
@@ -111,6 +113,27 @@ export const THEMES = {
     torchIntensity: 16,
     coldFlame: false,
     sky: 0x120806,
+  },
+  // Level 6: the deepest level, the crypt where the four Wardens were made. Older and
+  // stiller than the forge: dark blue-green stone, cold blue-green torch light, tomb
+  // niches, candle ledges, statues in the tomb alcoves, iron grilles and broken slabs.
+  crypt: {
+    floor: [0x333f41, 0x3e4b4d, 0x4a585a, 0x253032],
+    outerFloor: [0x070d0e, 0x0b1314, 0x101a1b, 0x050909],
+    wall: 0x2c383b,
+    wallCap: 0x5c6e70,
+    decor: 'crypt',
+    chasmLip: 0x050809,
+    chasmSheen: 0x122226,
+    chasmEmissive: 0x081416,
+    chasmGlow: 0.5,
+    chasmRimY: 0.035,
+    chasmY: 0.06,
+    chasmInset: 1.0,
+    torchLight: 0x7ff2d6,
+    torchIntensity: 13,
+    coldFlame: true,
+    sky: 0x07100f,
   },
 };
 
@@ -458,10 +481,76 @@ export function buildEmberDecor(group, level, helper) {
     iron.push({ ...at(0, 3.68, 0), sx: 4.4, sy: 0.14, sz: 0.46 });
     glow.push({ ...at(0, 3.07, 0), sx: 4.2, sy: 0.07, sz: 0.14 });
   }
+  // Lava detail: the raised lip stays, but dark crust chunks and small bright cracks break
+  // it up, and a warm glow inside the drop fades toward the middle. No big flat orange.
+  const crust = []; // dark crust blocks on the lip and overhanging the drop edge
+  const cracks = []; // small bright cracks on the lip
+  const lavaGlow = []; // additive glow bands inside the drop, near the edges
+  {
+    const used = new Uint8Array(cols * rows);
+    const isL = (c, r) => tileAt(c, r) === '~';
+    const rects = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      if (!isL(c, r) || used[r * cols + c]) continue;
+      let w = 0; while (c + w < cols && isL(c + w, r) && !used[r * cols + c + w]) w++;
+      let h = 1;
+      outer: while (r + h < rows) { for (let i = 0; i < w; i++) if (!isL(c + i, r + h) || used[(r + h) * cols + c + i]) break outer; h++; }
+      for (let rr = 0; rr < h; rr++) for (let i = 0; i < w; i++) used[(r + rr) * cols + c + i] = 1;
+      rects.push({ c, r, w, h });
+    }
+    // The lip band is 0.5 wide outside the inner drop edge (chasmInset 1.0, so 0.5 a side).
+    const INSET = 0.5;
+    const addSide = (q, x0, z0, x1, z1, horizontal, flip, si) => {
+      const outerC = horizontal ? (flip < 0 ? z0 : z1) : (flip < 0 ? x0 : x1);
+      const innerC = outerC - flip * INSET;
+      const alongStart = horizontal ? x0 : z0, alongEnd = horizontal ? x1 : z1;
+      // Crust chunks on the lip band, with gaps, plus a few overhanging the drop edge.
+      const len = alongEnd - alongStart;
+      const n = Math.max(2, Math.round(len / 0.44));
+      for (let i = 0; i < n; i++) {
+        const h = cellHash(q.c * 9 + i * 3 + si, q.r * 5 + i, 21);
+        if (h % 4 === 0) continue; // gap in the crust ring
+        const along = alongStart + (i + 0.5) * (len / n) + ((h % 7) - 3) * 0.05;
+        const ac = outerC - flip * (0.25 + ((h % 5) - 2) * 0.04);
+        const cw = 0.28 + (h % 4) * 0.075;
+        const cl = 0.3 + ((h >> 2) % 4) * 0.08;
+        const chh = 0.045 + (h % 4) * 0.017;
+        const ry = ((h % 5) - 2) * 0.07;
+        if (horizontal) crust.push({ x: along, y: 0.035 + chh / 2, z: ac, sx: cl, sy: chh, sz: cw, ry });
+        else crust.push({ x: ac, y: 0.035 + chh / 2, z: along, sx: cw, sy: chh, sz: cl, ry });
+        if (h % 3 === 0) {
+          const ic = innerC + flip * 0.045;
+          const ow = 0.14 + (h % 3) * 0.03, ol = 0.24 + (h % 4) * 0.06, oh = 0.035 + (h % 3) * 0.012;
+          if (horizontal) crust.push({ x: along + 0.12, y: 0.045 + oh / 2, z: ic, sx: ol, sy: oh, sz: ow, ry: ((h % 3) - 1) * 0.1 });
+          else crust.push({ x: ic, y: 0.045 + oh / 2, z: along + 0.12, sx: ow, sy: oh, sz: ol, ry: ((h % 3) - 1) * 0.1 });
+        }
+        if (h % 4 === 1) {
+          const cc = outerC - flip * (0.22 + (h % 3) * 0.08);
+          const kw = 0.04 + (h % 3) * 0.012, kl = 0.12 + (h % 5) * 0.045;
+          const kry = (((h >> 3) % 5) - 2) * 0.15;
+          if (horizontal) cracks.push({ x: along + 0.16, y: 0.052, z: cc, sx: kl, sy: 0.018, sz: kw, ry: kry });
+          else cracks.push({ x: cc, y: 0.052, z: along + 0.16, sx: kw, sy: 0.018, sz: kl, ry: kry });
+        }
+      }
+    };
+    for (const q of rects) {
+      const x0 = centerX(q.c) - TILE / 2, x1 = centerX(q.c + q.w - 1) + TILE / 2;
+      const z0 = centerZ(q.r) - TILE / 2, z1 = centerZ(q.r + q.h - 1) + TILE / 2;
+      addSide(q, x0, z0, x1, z1, true, -1, 0);
+      addSide(q, x0, z0, x1, z1, true, 1, 1);
+      addSide(q, x0, z0, x1, z1, false, -1, 2);
+      addSide(q, x0, z0, x1, z1, false, 1, 3);
+      // One glow quad over the inner area of the drop (warm near the edges, dark middle).
+      const ix0 = x0 + INSET, ix1 = x1 - INSET, iz0 = z0 + INSET, iz1 = z1 - INSET;
+      if (ix1 - ix0 > 0.1 && iz1 - iz0 > 0.1) lavaGlow.push({ x: (ix0 + ix1) / 2, y: 0.066, z: (iz0 + iz1) / 2, sx: ix1 - ix0, sz: iz1 - iz0 });
+    }
+  }
   const matIron = new THREE.MeshLambertMaterial({ color: 0x2c2629, emissive: 0x120806, emissiveIntensity: 0.2, flatShading: true });
   const matStone = new THREE.MeshLambertMaterial({ color: 0x6a5a52, emissive: 0x1c100a, emissiveIntensity: 0.25, flatShading: true });
   const matGlow = new THREE.MeshLambertMaterial({ color: 0xff7a22, emissive: 0xff5a10, emissiveIntensity: 0.95 });
   const matSlag = new THREE.MeshLambertMaterial({ color: 0x261d1b, flatShading: true });
+  const matCrust = new THREE.MeshLambertMaterial({ color: 0x231713, emissive: 0x160704, emissiveIntensity: 0.35, flatShading: true });
+  const matCrack = new THREE.MeshLambertMaterial({ color: 0xff9a32, emissive: 0xff5a10, emissiveIntensity: 1.1, flatShading: true });
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
   const place = (geo, mat, list, set, shadow) => {
     if (!list.length) return;
@@ -484,6 +573,204 @@ export function buildEmberDecor(group, level, helper) {
   place(new THREE.BoxGeometry(1, 1, 1), matStone, stone, boxSet, true);
   place(new THREE.BoxGeometry(1, 1, 1), matGlow, glow, boxSet, false);
   place(new THREE.IcosahedronGeometry(1, 0), matSlag, slag, (k) => { _p.set(k.x, k.y, k.z); _s.set(k.r, k.r * 0.75, k.r); }, true);
+  place(new THREE.BoxGeometry(1, 1, 1), matCrust, crust, boxSet, false);
+  place(new THREE.BoxGeometry(1, 1, 1), matCrack, cracks, boxSet, false);
+  if (lavaGlow.length) {
+    // Each lava drop gets one additive glow quad over its inner area: warm near the edges,
+    // fading to nothing in the middle. One small canvas texture and one draw call.
+    const S = 128;
+    const cv = document.createElement('canvas');
+    cv.width = S; cv.height = S;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(S, S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const d = Math.min((x + 0.5) / S, 1 - (x + 0.5) / S, (y + 0.5) / S, 1 - (y + 0.5) / S);
+      let t = Math.max(0, 1 - d / 0.32);
+      t = Math.pow(t, 1.8);
+      const n = 0.8 + 0.2 * Math.abs(Math.sin(x * 0.37 + y * 0.21) * Math.cos(y * 0.33 - x * 0.17));
+      const i = (y * S + x) * 4;
+      img.data[i] = 255; img.data[i + 1] = 92; img.data[i + 2] = 26;
+      img.data[i + 3] = Math.round(Math.max(0, Math.min(1, t * n)) * 255);
+    }
+    ctx.putImageData(img, 0, 0);
+    const gTex = new THREE.CanvasTexture(cv);
+    gTex.colorSpace = THREE.SRGBColorSpace;
+    const gGeo = new THREE.PlaneGeometry(1, 1);
+    gGeo.rotateX(-Math.PI / 2);
+    const gMat = new THREE.MeshBasicMaterial({ map: gTex, color: 0xffffff, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false });
+    const gim = new THREE.InstancedMesh(gGeo, gMat, lavaGlow.length);
+    _e.set(0, 0, 0); _q.setFromEuler(_e);
+    for (let i = 0; i < lavaGlow.length; i++) {
+      const k = lavaGlow[i];
+      _p.set(k.x, k.y, k.z); _s.set(k.sx, 1, k.sz);
+      _m.compose(_p, _q, _s);
+      gim.setMatrixAt(i, _m);
+    }
+    gim.instanceMatrix.needsUpdate = true;
+    gim.frustumCulled = false;
+    group.add(gim);
+  }
+}
+
+/**
+ * Draw the crypt decor: tomb niches and candle ledges on the walls, iron grilles, hanging
+ * chains, broken slabs and rubble on the floor, the four statue alcoves and stone arches
+ * over the gateways. Four InstancedMesh objects keep the draw cost low for phones.
+ */
+export function buildCryptDecor(group, level, helper) {
+  const { cols, rows, TILE, centerX, centerZ } = helper;
+  const tileAt = (c, r) => (r >= 0 && r < rows && c >= 0 && c < cols) ? level.tiles[r][c] : '#';
+  const isOpen = (ch) => ch !== '#' && ch !== '~' && ch !== 'P';
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const dark = []; // tomb niche frames, broken slabs, rubble, arch stone
+  const pale = []; // statues, candle shelves, wax candles, small pale details
+  const iron = []; // grilles, chains, statue swords, arch bands
+  const flames = []; // small candle flames (cones)
+  const box = (list, x, y, z, sx, sy, sz, ry) => list.push({ x, y, z, sx, sy, sz, ry: ry || 0 });
+  let niches = 0, ledges = 0, grilles = 0, chains = 0, slabs = 0, rubble = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ch = tileAt(c, r);
+      const x = centerX(c), z = centerZ(r);
+      const h = cellHash(c, r, 31);
+      if (ch === '#') {
+        // One piece of wall decor on a wall face that looks onto open floor.
+        for (const [dc, dr] of dirs) {
+          if (!isOpen(tileAt(c + dc, r + dr))) continue;
+          const fx = x + dc * (TILE / 2 + 0.05), fz = z + dr * (TILE / 2 + 0.05);
+          const ry = dc !== 0 ? (dc > 0 ? Math.PI / 2 : -Math.PI / 2) : (dr > 0 ? 0 : Math.PI);
+          const cs = Math.cos(ry), sn = Math.sin(ry);
+          const put = (list, lx, ly, lz, sx, sy, sz) => {
+            box(list, fx + lx * cs + lz * sn, ly, fz - lx * sn + lz * cs, sx, sy, sz, ry);
+          };
+          if (h % 5 === 0 && niches < 20) {
+            // Tomb niche: dark recess, two posts, a lintel, a sill and a pale bone detail.
+            put(dark, 0, 1.1, -0.02, 1.05, 1.78, 0.1);
+            put(dark, -0.62, 1.02, 0.05, 0.2, 2.04, 0.34);
+            put(dark, 0.62, 1.02, 0.05, 0.2, 2.04, 0.34);
+            put(dark, 0, 2.08, 0.07, 1.56, 0.24, 0.42);
+            put(dark, 0, 0.16, 0.16, 1.5, 0.2, 0.5);
+            if (h % 2 === 0) put(pale, 0, 1.5, 0.02, 0.3, 0.3, 0.26);
+            else put(pale, 0.1, 1.12, 0.02, 0.8, 0.16, 0.16);
+            niches++;
+          } else if (h % 6 === 1 && ledges < 16) {
+            // Candle ledge: shelf, one or two candles and their small warm flames.
+            put(pale, 0, 1.42, 0.14, 0.76, 0.1, 0.32);
+            put(pale, -0.14, 1.6, 0.17, 0.09, 0.26, 0.09);
+            const f1 = { x: fx - 0.14 * cs + 0.17 * sn, z: fz + 0.14 * sn + 0.17 * cs };
+            flames.push({ x: f1.x, y: 1.72, z: f1.z, r: 0.055, h: 0.2 });
+            if (h % 3 === 0) {
+              put(pale, 0.16, 1.56, 0.17, 0.08, 0.18, 0.08);
+              const f2 = { x: fx + 0.16 * cs + 0.17 * sn, z: fz - 0.16 * sn + 0.17 * cs };
+              flames.push({ x: f2.x, y: 1.65, z: f2.z, r: 0.048, h: 0.17 });
+            }
+            ledges++;
+          } else if (h % 8 === 2 && grilles < 8) {
+            // Iron grille: vertical bars and two cross bars on the wall face.
+            for (let i = 0; i < 5; i++) put(iron, -0.52 + i * 0.26, 1.1, 0.1, 0.06, 1.95, 0.08);
+            put(iron, 0, 0.72, 0.1, 1.2, 0.07, 0.09);
+            put(iron, 0, 1.68, 0.1, 1.2, 0.07, 0.09);
+            put(dark, 0, 2.14, 0.12, 1.36, 0.16, 0.22);
+            grilles++;
+          } else if (h % 11 === 3 && chains < 10) {
+            // Hanging chain with a small iron weight at the end.
+            const len = 0.9 + (h % 5) * 0.24;
+            const lx = ((h % 3) - 1) * 0.45;
+            put(iron, lx, 3.55 - len / 2, 0.42, 0.055, len, 0.055);
+            put(iron, lx, 3.55 - len - 0.06, 0.42, 0.14, 0.14, 0.14);
+            chains++;
+          }
+          break;
+        }
+        continue;
+      }
+      if (!isOpen(ch)) continue;
+      // Broken slab or rubble at the foot of a wall.
+      for (const [dc, dr] of dirs) {
+        if (tileAt(c + dc, r + dr) !== '#') continue;
+        const dx = dc * 0.72, dz = dr * 0.72;
+        const along = dr !== 0; // wall runs along x when the open tile is north or south
+        if (h % 4 === 0 && slabs < 26) {
+          const sx = along ? 0.56 + (h % 3) * 0.16 : 0.36 + (h % 2) * 0.12;
+          const sz = along ? 0.36 + (h % 2) * 0.12 : 0.56 + (h % 3) * 0.16;
+          box(pale, x + dx + (along ? ((h % 5) - 2) * 0.08 : 0), 0.05 + (h % 2) * 0.03, z + dz + (along ? 0 : ((h % 5) - 2) * 0.08), sx, 0.12, sz, ((h % 7) - 3) * 0.16);
+          slabs++;
+        } else if (h % 5 === 1 && rubble < 40) {
+          for (let i = 0; i < 2; i++) {
+            const hh = h + i * 37;
+            box(dark, x + dx + (dc !== 0 ? 0 : ((hh % 5) - 2) * 0.14), 0.09, z + dz + (dc !== 0 ? ((hh % 5) - 2) * 0.14 : 0), 0.2 + (hh % 3) * 0.06, 0.16 + (hh % 2) * 0.05, 0.2 + ((hh >> 1) % 3) * 0.05, hh * 0.02);
+            rubble++;
+          }
+        }
+        break;
+      }
+    }
+  }
+  // The four tomb alcoves: a stone effigy with an upright sword and a candle beside it.
+  for (const a of level.alcoves || []) {
+    const ax = centerX(a.col), az = centerZ(a.row);
+    const ry = a.rot || 0;
+    const cs = Math.cos(ry), sn = Math.sin(ry);
+    const put = (list, lx, ly, lz, sx, sy, sz) => {
+      box(list, ax + lx * cs + lz * sn, ly, az - lx * sn + lz * cs, sx, sy, sz, ry);
+    };
+    put(dark, 0, 0.21, 0, 1.06, 0.42, 1.06);
+    put(pale, 0, 0.5, 0, 0.84, 0.16, 0.84);
+    put(pale, 0, 0.9, 0, 0.54, 0.62, 0.42);
+    put(pale, 0, 1.58, 0, 0.72, 0.74, 0.46);
+    put(pale, 0, 2.0, 0, 0.92, 0.18, 0.5);
+    put(pale, -0.47, 1.56, 0, 0.16, 0.66, 0.22);
+    put(pale, 0.47, 1.56, 0, 0.16, 0.66, 0.22);
+    put(pale, 0, 2.24, 0, 0.36, 0.42, 0.38);
+    put(dark, 0, 2.5, 0, 0.1, 0.18, 0.3);
+    put(iron, 0, 1.06, 0.34, 0.1, 1.3, 0.08);
+    put(iron, 0, 1.74, 0.34, 0.44, 0.1, 0.1);
+    put(pale, -1.02, 1.12, 0.42, 0.44, 0.08, 0.44);
+    put(pale, -1.02, 1.32, 0.42, 0.1, 0.3, 0.1);
+    const fx = ax - 1.02 * cs + 0.42 * sn, fz = az + 1.02 * sn + 0.42 * cs;
+    flames.push({ x: fx, y: 1.52, z: fz, r: 0.06, h: 0.22 });
+  }
+  // Stone and iron arches over the gateways.
+  for (const a of level.arches || []) {
+    const ax = centerX(a.col), az = centerZ(a.row);
+    const ry = a.rot || 0;
+    const cs = Math.cos(ry), sn = Math.sin(ry);
+    const at = (lx, ly, lz) => ({ x: ax + lx * cs + lz * sn, y: ly, z: az - lx * sn + lz * cs, ry });
+    for (const side of [-1, 1]) {
+      dark.push({ ...at(side * 2.3, 1.72, 0), sx: 0.56, sy: 3.44, sz: 0.62 });
+      dark.push({ ...at(side * 2.3, 0.22, 0), sx: 0.88, sy: 0.44, sz: 0.92 });
+      dark.push({ ...at(side * 2.3, 3.54, 0), sx: 0.7, sy: 0.28, sz: 0.76 });
+      iron.push({ ...at(side * 2.3, 2.65, 0), sx: 0.62, sy: 0.14, sz: 0.66 });
+    }
+    dark.push({ ...at(0, 3.4, 0), sx: 5.6, sy: 0.5, sz: 0.66 });
+    iron.push({ ...at(0, 3.72, 0), sx: 4.4, sy: 0.14, sz: 0.46 });
+  }
+  const matDark = new THREE.MeshLambertMaterial({ color: 0x374648, emissive: 0x0b1616, emissiveIntensity: 0.35, flatShading: true });
+  const matPale = new THREE.MeshLambertMaterial({ color: 0x7d8c88, emissive: 0x122220, emissiveIntensity: 0.28, flatShading: true });
+  const matIron = new THREE.MeshLambertMaterial({ color: 0x1d2528, emissive: 0x081214, emissiveIntensity: 0.25, flatShading: true });
+  const matFlame = new THREE.MeshBasicMaterial({ color: 0xffc46a });
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+  const place = (geo, mat, list, set, shadow) => {
+    if (!list.length) return;
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    for (let i = 0; i < list.length; i++) {
+      const k = list[i];
+      set(k);
+      _e.set(k.rx || 0, k.ry || 0, k.rz || 0);
+      _q.setFromEuler(_e);
+      _m.compose(_p, _q, _s);
+      im.setMatrixAt(i, _m);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.receiveShadow = !!shadow;
+    im.frustumCulled = false;
+    group.add(im);
+  };
+  const boxSet = (k) => { _p.set(k.x, k.y, k.z); _s.set(k.sx, k.sy, k.sz); };
+  place(new THREE.BoxGeometry(1, 1, 1), matDark, dark, boxSet, true);
+  place(new THREE.BoxGeometry(1, 1, 1), matPale, pale, boxSet, true);
+  place(new THREE.BoxGeometry(1, 1, 1), matIron, iron, boxSet, false);
+  place(new THREE.ConeGeometry(1, 1, 5), matFlame, flames, (k) => { _p.set(k.x, k.y + k.h * 0.5, k.z); _s.set(k.r, k.h, k.r); }, false);
 }
 
 export function getTheme(name) {
