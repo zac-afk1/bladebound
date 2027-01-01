@@ -15,6 +15,8 @@ import { treeBonus, treeDamageMult, pointsLeft } from './skills-wiring.js';
 import { createSkillBar } from './skill-bar.js';
 import { createMinimap } from './minimap.js';
 import { STORY } from './story.js';
+import * as hub from './hub.js';
+import { createHubUI } from './hub-ui.js';
 
 // Hit feel modules are optional: load them if they exist, then guard every call so a
 // missing file can never stop the game.
@@ -211,6 +213,7 @@ rim.position.set(9, 9, -12);
 scene.add(rim);
 
 world.initWorld(scene);
+hub.initHub(scene);
 const player = new Player(scene);
 const enemies = new EnemyManager(scene);
 const loot = new LootManager(scene);
@@ -234,8 +237,16 @@ const skillBar = createSkillBar({
 onCast: (id) => { if (mode === 'playing') player.queueActive(id); },
 });
 const minimap = createMinimap(document.getElementById('minimap'));
+const hubUI = createHubUI({
+getState: () => state,
+onChange: () => { ui.updateHud(state, player); saveNow(); },
+onEnterLevel: (id) => startLevel(id),
+onIntroDone: () => afterIntro(),
+});
 
 let mode = 'title';
+let pausedFrom = 'playing';
+let bagFrom = 'playing';
 let state = save.newState();
 let hasRunStarted = false;
 let saveDirty = false;
@@ -547,6 +558,30 @@ const awake = b.state !== 'idle';
 return awake || near ? b : null;
 }
 
+// Hero movement inside Hearthhold: same controls, hub ground collision.
+const hubCtx = {
+findAim: () => null,
+getEnemies: () => [],
+movePlayer: (dx, dz) => hub.moveCircle(player.pos, dx, dz, HERO_RADIUS),
+};
+
+/** Swap the scene between the dungeon and the hub: sky colours, level visibility, ground collision. */
+function setHubMode(on) {
+hub.setHubVisible(on);
+world.setLevelVisible(!on);
+if (on) {
+scene.background.setHex(hub.getNightColor());
+scene.fog.color.setHex(hub.getNightColor());
+scene.fog.near = 26; scene.fog.far = 74;
+world.setCollisionProvider((pos, dx, dz, r) => hub.moveCircle(pos, dx, dz, r));
+} else {
+scene.background.setHex(0x080b14);
+scene.fog.color.setHex(0x080b14);
+scene.fog.near = 31; scene.fog.far = 64;
+world.setCollisionProvider(null);
+}
+}
+
 const enemyCtx = {
 playerPos: player.pos, playing: false, playerDead: false, crit: false,
 onHitPlayer: handlePlayerHit,
@@ -720,6 +755,102 @@ if (['warrior', 'rogue', 'mage', 'cleric'].includes(picked)) state.class = picke
 activeSlot = Math.max(0, save.mostRecentSlot());
 }
 hasRunStarted = true;
+victoryTimer = -1;
+saveDirty = false;
+ui.hideAllModals();
+shell.closeSheets();
+ui.hideTitle();
+if (isNew) {
+// Title -> opening card -> Hearthhold.
+resetLevelFlags();
+state.hub = true;
+mode = 'intro';
+resetInput();
+ui.showHud(false);
+hubUI.showIntro();
+saveNow();
+return;
+}
+if (state.hub) {
+// Continue loads straight into Hearthhold with the saved progress.
+enterHub({ keepSpot: true });
+return;
+}
+showLevelRun();
+}
+
+/** Fresh level flags for one run of a level (key, door, Warden, beacon, chests). */
+function resetLevelFlags() {
+const f = state.flags || (state.flags = {});
+f.keyHeld = false;
+f.wardenDefeated = false;
+f.beaconLit = false;
+f.openedChests = [];
+}
+
+/** The opening card closed: walk into Hearthhold. */
+function afterIntro() {
+if (mode !== 'intro') return;
+enterHub();
+}
+
+/** Show Hearthhold: hide the level, no enemies, hub controls and panels. */
+function enterHub(opts = {}) {
+if (charWindow.isOpen()) charWindow.close();
+resetInput();
+ui.hideAllModals();
+shell.closeSheets();
+ui.hideTitle();
+setHubMode(true);
+enemies.clear();
+loot.clear();
+fx.clear();
+fxCall('clear');
+slashGroup.visible = false;
+document.body.classList.add('mode-hub');
+state.hub = true;
+const spawn = hub.getSpawn();
+const p = state.position;
+// A saved hub spot is kept when it is still open ground; a new run wakes at the south path.
+if (!opts.keepSpot || !p || !hub.canStandAt(p.x, p.z, HERO_RADIUS)) {
+state.position = { x: spawn.x, z: spawn.z };
+}
+player.resetForRun(state, state.position.x, state.position.z, Math.PI);
+ui.setLevel({ name: STORY.hub.name, storyKey: 'level1' });
+ui.updateBoss(null);
+ui.showHud(true);
+ui.showDeath(false);
+ui.showVictory(false);
+ui.showPause(false);
+ui.setDodgeReady(true);
+ui.updateHud(state, player);
+hubUI.setTarget(null);
+hubUI.setGoalText(hubUI.hubGoal(state));
+hubUI.setHubVisible(true);
+hubUI.refreshChrome();
+mode = 'hub';
+updateCamera(0.016, true);
+saveNow();
+shell.tick(state);
+}
+
+/** Start one level of the Ember Gate list. Only The Ashen Gate is open so far. */
+function startLevel(id) {
+if (id !== STORY.level1.key) return;
+if (charWindow.isOpen()) charWindow.close();
+hubUI.close();
+hubUI.setHubVisible(false);
+resetLevelFlags();
+state.hub = false;
+state.map = id;
+state.room = 0;
+const start = world.getInfo().start;
+state.position = { x: start.x, z: start.z };
+showLevelRun();
+}
+
+/** The level run itself: the map on screen, HUD, enemies, controls. */
+function showLevelRun() {
 const f = state.flags || (state.flags = {});
 if (typeof f.keyHeld !== 'boolean') f.keyHeld = false;
 if (typeof f.wardenDefeated !== 'boolean') f.wardenDefeated = false;
@@ -727,14 +858,18 @@ if (typeof f.beaconLit !== 'boolean') f.beaconLit = false;
 if (!Array.isArray(f.openedChests)) f.openedChests = [];
 const start = world.getInfo().start;
 const levelId = world.getLevel().id;
-// A new run always starts on S. A save from another or an older map also restarts on S.
-const onThisMap = !isNew && state.map === levelId;
+// A run always starts on S. A save from another or an older map also restarts on S.
+const onThisMap = !state.hub && state.map === levelId;
 if (!onThisMap || !world.isWalkable(state.position.x, state.position.z, HERO_RADIUS)) {
 state.position = { x: start.x, z: start.z };
 }
 state.map = levelId;
+state.hub = false;
 victoryTimer = -1;
 saveDirty = false;
+hubUI.setHubVisible(false);
+document.body.classList.remove('mode-hub');
+setHubMode(false);
 ui.hideAllModals();
 shell.closeSheets();
 ui.hideTitle();
@@ -770,6 +905,10 @@ fxCall('clear');
 slashGroup.visible = false;
 resetInput();
 shell.closeSheets();
+hubUI.hideIntro();
+hubUI.setHubVisible(false);
+document.body.classList.remove('mode-hub');
+setHubMode(false);
 activeSlot = save.getActiveSlot();
 world.resetLevel({});
 const start = world.getInfo().start;
@@ -784,18 +923,20 @@ updateCamera(0.016, true);
 }
 
 function openPause() {
-if (mode !== 'playing') return;
+if (mode !== 'playing' && mode !== 'hub') return;
+pausedFrom = mode;
+const place = mode === 'hub' ? STORY.hub.name : world.getLevel().name;
 mode = 'paused';
 resetInput();
 saveNow();
-ui.showPause(true, `Level ${state.level} · ${state.gold} gold · ${world.getLevel().name}`);
+ui.showPause(true, `Level ${state.level} · ${state.gold} gold · ${place}`);
 shell.showRunStats('pause', state);
 }
 
 function closePause() {
 if (mode !== 'paused' || ui.isConfirmOpen()) return;
 ui.showPause(false);
-mode = 'playing';
+mode = pausedFrom || 'playing';
 resetInput();
 }
 
@@ -811,8 +952,10 @@ if (mode === 'bag') {
 if (requested) charWindow.setTab(requested, { focusGrid: true });
 return;
 }
-if (mode !== 'playing' && mode !== 'paused') return;
+if (mode !== 'playing' && mode !== 'paused' && mode !== 'hub') return;
+const from = mode === 'paused' ? pausedFrom : mode;
 if (mode === 'paused') ui.showPause(false);
+bagFrom = from === 'hub' ? 'hub' : 'playing';
 mode = 'bag';
 resetInput();
 charWindow.open(player, state, { tab: requested || 'inventory' });
@@ -821,7 +964,7 @@ charWindow.open(player, state, { tab: requested || 'inventory' });
 function closeBag() {
 if (mode !== 'bag') return;
 charWindow.close();
-mode = 'playing';
+mode = bagFrom || 'playing';
 resetInput();
 saveNow();
 try { if (ui.buttons.bag) ui.buttons.bag.focus({ preventScroll: true }); } catch (error) { /* focus is optional */ }
@@ -869,6 +1012,17 @@ saveNow();
 /** The hero stepped through the open exit gate: show the "Level cleared" card. */
 function showLevelClear() {
 if (mode !== 'playing') return;
+// Record the clear and restock Dorn's forge. The next level unlocks when its map exists.
+const lid = world.getLevel().id;
+if (!state.progress || typeof state.progress !== 'object') state.progress = { cleared: [], current: 'ashen-gate' };
+const prog = state.progress;
+if (!Array.isArray(prog.cleared)) prog.cleared = [];
+if (!prog.cleared.includes(lid)) prog.cleared.push(lid);
+const ladder = STORY.gate.levels;
+const at = ladder.findIndex((l) => l.key === lid);
+if (at >= 0 && ladder[at + 1]) prog.current = ladder[at + 1].key;
+if (!state.shop || typeof state.shop !== 'object') state.shop = { seed: 1, restockAt: 0 };
+state.shop.restockAt = (state.shop.restockAt || 0) + 1;
 mode = 'victory';
 victoryTimer = -1;
 player.calm = true;
@@ -947,7 +1101,8 @@ if (ui.buttons.clearedTitle) {
 ui.buttons.clearedTitle.addEventListener('click', () => {
 ui.showCleared(false);
 player.calm = false;
-showTitle();
+// The run ends at the gate: land back in Hearthhold with gold, gear and XP kept.
+enterHub();
 });
 }
 
@@ -960,6 +1115,15 @@ window.addEventListener('keydown', (e) => {
 const code = e.code;
 if (SPACE_KEYS.has(code) || code === 'Space') e.preventDefault();
 if (e.repeat) return;
+if (mode === 'intro') { e.preventDefault(); hubUI.finishIntro(); return; }
+if (mode === 'hub' && (code === 'KeyE' || code === 'Enter')) {
+e.preventDefault();
+if (!hubUI.isOpen() && !ui.isConfirmOpen() && !shell.anyOpen()) {
+const it = hub.getInteract(player.pos);
+if (it) hubUI.open(it.id);
+}
+return;
+}
 if (SPACE_KEYS.has(code)) { keys.add(code); return; }
 if (code === 'KeyJ') {
 if (mode === 'playing') { e.preventDefault(); input.attack = true; }
@@ -981,8 +1145,9 @@ return;
 }
 if (code === 'KeyB') {
 if (ui.isConfirmOpen() || shell.anyOpen()) return;
+if (mode === 'hub' && hubUI.isOpen()) return;
 e.preventDefault();
-if (mode === 'playing' || mode === 'paused') openBag();
+if (mode === 'playing' || mode === 'paused' || mode === 'hub') openBag();
 else if (mode === 'bag') closeBag();
 return;
 }
@@ -990,6 +1155,11 @@ if (code === 'Escape' || code === 'KeyP') {
 e.preventDefault();
 if (ui.isConfirmOpen()) { ui.cancelConfirm(); return; }
 if (shell.handleEscape()) return;
+if (mode === 'hub') {
+if (hubUI.isOpen()) { hubUI.close(); return; }
+openPause();
+return;
+}
 if (mode === 'playing') openPause();
 else if (mode === 'paused') closePause();
 else if (mode === 'bag') closeBag();
@@ -1039,7 +1209,7 @@ ui.setJoystick(0, 0);
 }
 
 joyEl.addEventListener('pointerdown', (e) => {
-if (mode !== 'playing') return;
+if (mode !== 'playing' && !(mode === 'hub' && !hubUI.isOpen())) return;
 e.preventDefault();
 joy.active = true;
 joy.id = e.pointerId;
@@ -1112,12 +1282,30 @@ window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => window.setTimeout(onResize, 160));
 
 function persistOnHide() {
-if (mode === 'playing') {
+if (mode === 'playing' || mode === 'hub') {
 saveNow();
 openPause();
 } else if (mode === 'paused' || mode === 'bag' || mode === 'victory' || mode === 'dead') {
 saveNow();
 }
+}
+
+/** One frame in Hearthhold: walk, look for someone to talk to, autosave. */
+function updateHub(dt) {
+hub.update(dt);
+if (hubUI.isOpen()) {
+player.update(dt, idleInput, state, hubCtx);
+return;
+}
+updateInputAxes();
+player.update(dt, input, state, hubCtx);
+input.attack = false;
+input.dodge = false;
+if (mode !== 'hub') return;
+hubUI.setTarget(hub.getInteract(player.pos));
+hubUI.setGoalText(hubUI.hubGoal(state));
+saveTimer -= dt;
+if (saveTimer <= 0) saveNow();
 }
 document.addEventListener('visibilitychange', () => {
 if (document.hidden) persistOnHide();
@@ -1213,9 +1401,16 @@ dt = Math.min(0.05, dt);
 
 world.update(dt);
 
-if (mode === 'title') {
+if (mode === 'title' || mode === 'intro') {
 player.update(dt, idleInput, state, {});
 updateCamera(dt, false);
+} else if (mode === 'hub') {
+updateHub(dt);
+if (mode === 'hub') {
+updateCamera(dt, false);
+ui.updateHud(state, player);
+ui.updateBoss(null);
+}
 } else if (mode === 'playing') {
 updatePlaying(dt);
 if (mode === 'playing') {
