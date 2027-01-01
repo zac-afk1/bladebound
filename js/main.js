@@ -1492,7 +1492,7 @@ const tabId = tabNear ? tabNear.id : null;
 if (tabId !== nearTablet) {
 nearTablet = tabId;
 const def = tabId && STORY.tablets[tabId];
-tablets.setNear(def ? { id: tabId, title: def.title } : null);
+tablets.setNear(def ? { ...def, id: tabId } : null);
 document.body.classList.toggle('tablet-near', !!def);
 }
 

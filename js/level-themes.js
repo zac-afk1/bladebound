@@ -143,10 +143,10 @@ export const THEMES = {
   // blue-grey torch light, hanging chains, tall dark pillars and braziers with dim
   // orange fire. The ash chasm is a deep, almost black drop with a faint cold gleam.
   throne: {
-    floor: [0x2b2e38, 0x343844, 0x3e424e, 0x1f222b],
-    outerFloor: [0x07080c, 0x0a0c11, 0x0e1118, 0x050609],
-    wall: 0x2c303b,
-    wallCap: 0x5e6474,
+    floor: [0x3d4353, 0x484f62, 0x555d72, 0x2c3140],
+    outerFloor: [0x0c0e15, 0x10131b, 0x151923, 0x080a10],
+    wall: 0x454c5e,
+    wallCap: 0x7d8699,
     decor: 'throne',
     chasmLip: 0x0e0f14,
     chasmSheen: 0x23262e,
@@ -155,10 +155,10 @@ export const THEMES = {
     chasmRimY: 0.035,
     chasmY: 0.06,
     chasmInset: 1.0,
-    torchLight: 0x9fb6d6,
-    torchIntensity: 13,
+    torchLight: 0xbcd3f2,
+    torchIntensity: 22,
     coldFlame: true,
-    sky: 0x070910,
+    sky: 0x0b0e18,
   },
 };
 
@@ -1023,17 +1023,17 @@ export function buildThroneDecor(group, level, helper) {
     dark.push({ ...at(0, 3.44, 0), sx: 5.6, sy: 0.42, sz: 0.62 });
     black.push({ ...at(0, 3.74, 0), sx: 4.4, sy: 0.14, sz: 0.46 });
   }
-  const matDark = new THREE.MeshLambertMaterial({ color: 0x232630, emissive: 0x0e1016, emissiveIntensity: 0.3, flatShading: true });
-  const matBlack = new THREE.MeshLambertMaterial({ color: 0x16181f, emissive: 0x08090c, emissiveIntensity: 0.2, flatShading: true });
-  const matAsh = new THREE.MeshLambertMaterial({ color: 0x676d78, emissive: 0x14171c, emissiveIntensity: 0.25, flatShading: true });
-  const matCrack = new THREE.MeshLambertMaterial({ color: 0x4a1208, emissive: 0x6e1c08, emissiveIntensity: 0.45 });
+  const matDark = new THREE.MeshLambertMaterial({ color: 0x3b4152, emissive: 0x161a26, emissiveIntensity: 0.35, flatShading: true });
+  const matBlack = new THREE.MeshLambertMaterial({ color: 0x262b36, emissive: 0x0e1016, emissiveIntensity: 0.25, flatShading: true });
+  const matAsh = new THREE.MeshLambertMaterial({ color: 0x7f8796, emissive: 0x1e232c, emissiveIntensity: 0.3, flatShading: true });
+  const matCrack = new THREE.MeshLambertMaterial({ color: 0x5e1a0a, emissive: 0x8a260a, emissiveIntensity: 0.7 });
   const matGlow = new THREE.MeshLambertMaterial({ color: 0xffa24a, emissive: 0xff6a20, emissiveIntensity: 1.2 });
-  const matFlame = new THREE.MeshLambertMaterial({ color: 0xc2531f, emissive: 0xd8501a, emissiveIntensity: 0.7, flatShading: true });
+  const matFlame = new THREE.MeshLambertMaterial({ color: 0xd8662a, emissive: 0xf0661f, emissiveIntensity: 1.0, flatShading: true });
   const matCore = new THREE.MeshBasicMaterial({ color: 0xffc46a });
-  const matBone = new THREE.MeshLambertMaterial({ color: 0xd8d2c2, emissive: 0x1c1a14, emissiveIntensity: 0.25, flatShading: true });
-  const matAmber = new THREE.MeshLambertMaterial({ color: 0xc0843a, emissive: 0x3a1e06, emissiveIntensity: 0.4, flatShading: true });
-  const matPale = new THREE.MeshLambertMaterial({ color: 0x9fb6c9, emissive: 0x1a2a38, emissiveIntensity: 0.35, flatShading: true });
-  const matIce = new THREE.MeshLambertMaterial({ color: 0x7fc0e4, emissive: 0x1e4a66, emissiveIntensity: 0.5, flatShading: true });
+  const matBone = new THREE.MeshLambertMaterial({ color: 0xe8e2d2, emissive: 0x26231a, emissiveIntensity: 0.3, flatShading: true });
+  const matAmber = new THREE.MeshLambertMaterial({ color: 0xd89a4a, emissive: 0x4a2608, emissiveIntensity: 0.45, flatShading: true });
+  const matPale = new THREE.MeshLambertMaterial({ color: 0xb6cde0, emissive: 0x24384a, emissiveIntensity: 0.4, flatShading: true });
+  const matIce = new THREE.MeshLambertMaterial({ color: 0x96d4f2, emissive: 0x285a7a, emissiveIntensity: 0.55, flatShading: true });
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
   const place = (geo, mat, list, set, shadow) => {
     if (!list.length) return;
