@@ -77,6 +77,16 @@ export const ENEMY_TYPES = {
     slam: { radius: 3.4, damage: 28 }, ringRadius: 3.4, ringColor: 0x8fe0ff,
     scale: 1.45, tint: 0xbfe4ff, tintGlow: 0x1c4a66,
   },
+  // Level 4 boss: the Brass Sentinel model (black knight) in an icy blue coat, grown big.
+  // One slow ground slam, the same as the other level bosses: a long wind-up with the
+  // warning ring as the danger zone, then the ice bursts out all around it.
+  crystal: {
+    kind: 'crystal', name: 'The Crystal Warden', hp: 300, speed: 1.8, damage: 28, range: 2.8, radius: 1.0,
+    aggro: 22, xp: 180, windup: 1.2, recover: 1.2, cooldown: 1.05, gold: [44, 58], gearChance: 1,
+    burst: 0xcdefff, hover: 0, knockScale: 0.05, miniBoss: true, staggerResist: true,
+    slam: { radius: 3.4, damage: 28 }, ringRadius: 3.4, ringColor: 0x9fe8ff,
+    scale: 1.35, tint: 0xa8d8ff, tintGlow: 0x143a52,
+  },
   boss: {
     kind: 'boss', name: 'The Hollow King', hp: 190, speed: 2.15, damage: 14, range: 2.45, radius: 0.9,
     aggro: 20, xp: 120, windup: 0.62, recover: 0.95, cooldown: 0.62, gold: [32, 42], gearChance: 1,
@@ -682,7 +692,7 @@ export class Enemy {
         m.position.set(Math.cos(a) * m.userData.radius, m.userData.baseY + Math.sin(a * 1.7) * 0.16, Math.sin(a) * m.userData.radius);
       }
       this.root.position.y = y;
-    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald' || this.kind === 'cantor') {
+    } else if (this.kind === 'brute' || this.kind === 'warden' || this.kind === 'herald' || this.kind === 'cantor' || this.kind === 'crystal') {
       // Heavy walkers: brute slam and warden slam / lunge share one rig.
       const isBrute = this.kind === 'brute';
       const rate = isBrute ? 4.8 : 6.4;

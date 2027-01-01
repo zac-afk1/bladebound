@@ -937,11 +937,12 @@ shell.tick(state);
 
 /** Start one level of the Ember Gate list. Each level needs the one before it cleared. */
 function startLevel(id) {
-const openIds = ['ashen-gate', 'hall-of-bones', 'ossuary'];
+const openIds = ['ashen-gate', 'hall-of-bones', 'ossuary', 'crystal-hollow'];
 if (!openIds.includes(id)) return;
 const cleared = (state.progress && Array.isArray(state.progress.cleared)) ? state.progress.cleared : [];
 if (id === 'hall-of-bones' && !cleared.includes('ashen-gate')) return;
 if (id === 'ossuary' && !cleared.includes('hall-of-bones')) return;
+if (id === 'crystal-hollow' && !cleared.includes('ossuary')) return;
 if (charWindow.isOpen()) charWindow.close();
 hubUI.close();
 hubUI.setHubVisible(false);

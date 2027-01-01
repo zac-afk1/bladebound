@@ -9,7 +9,8 @@ import * as models from './models.js';
 import LEVEL from './levels/level1.js';
 import LEVEL2 from './levels/level2.js';
 import LEVEL3 from './levels/level3.js';
-import { getTheme, buildBoneDecor, buildOssuaryDecor } from './level-themes.js';
+import LEVEL4 from './levels/level4.js';
+import { getTheme, buildBoneDecor, buildOssuaryDecor, buildCrystalDecor } from './level-themes.js';
 
 export const TILE = 2.0;
 export const WALL_HEIGHT = 3.8;
@@ -17,7 +18,7 @@ export const WALL_HEIGHT = 3.8;
 export const ROOMS = [];
 export const CORRIDORS = [];
 
-const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2, 'ossuary': LEVEL3 };
+const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2, 'ossuary': LEVEL3, 'crystal-hollow': LEVEL4 };
 const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', 'L', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 const SOLID = new Set(['#', 'P']);
 
@@ -584,6 +585,9 @@ function buildStatic() {
   else if (theme.decor === 'ossuary') {
     buildBoneDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
     buildOssuaryDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
+  }
+  else if (theme.decor === 'crystal') {
+    buildCrystalDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
   }
   buildWalls(staticGroup);
   walked = new Uint8Array(cols * rows);

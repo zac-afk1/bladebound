@@ -54,6 +54,12 @@ const ROSTER = {
     file: 'skeleton_mage.glb', height: 1.95, shadow: true, shared: true,
     clips: { idle: ['Idle_B', 'Idle_A'], walk: ['Walking_A'], run: ['Walking_A'], attack: ['Throw', 'Interact'], hit: ['Hit_A'], death: ['Death_A'] },
   },
+  // The Crystal Warden is the black knight model (same rig as the Brass Sentinel), tinted icy
+  // blue and scaled up. No hat silhouette, unlike the Pale Cantor.
+  crystal: {
+    file: 'black_knight.glb', height: 2.35, shadow: true, shared: true,
+    clips: { idle: ['Idle_A', 'Idle_B'], walk: ['Walking_B', 'Walking_A'], run: ['Running_A'], attack: ['Throw', 'Interact'], hit: ['Hit_B', 'Hit_A'], death: ['Death_B', 'Death_A'] },
+  },
   boss: {
     file: 'necromancer.glb', height: 2.4, shadow: true, shared: true,
     clips: { idle: ['Idle_B', 'Idle_A'], walk: ['Walking_A'], run: ['Running_A'], attack: ['Throw', 'Interact'], hit: ['Hit_A'], death: ['Death_A'] },
