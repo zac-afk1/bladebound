@@ -1,0 +1,53 @@
+diff --git a/js/cam-beats.js b/js/cam-beats.js
+index 2ff718d..335fdd1 100644
+--- a/js/cam-beats.js
++++ b/js/cam-beats.js
+@@ -68,17 +68,24 @@ export function createCameraBeats({ camera, player, enemies, world, onEnd }) {
+     const len = Math.hypot(dx, dz);
+     if (len < 0.001) { dx = 0; dz = 1; } else { dx /= len; dz /= len; }
+     let dist, height, lookY;
++    let lift = false;
+     if (b.type === 'warden') {
+       // Push in toward the boss. Stay between the hero and the boss so the hero
+-      // never blocks the view when the two are close. Bigger bosses and narrow
+-      // screens hold the camera a little further back.
++      // never blocks the view when the two are close.
+       const boss = enemies.getBoss();
+       const big = !!(boss && boss.radius > 0.9);
+-      const narrow = Math.max(1, Math.min(1.7, 0.85 / (camera.aspect || 1)));
+-      dist = Math.min(6.8 - 1.4 * drift, Math.max(big ? 4.4 : 3.6, len * (big ? 0.95 : 0.8)));
+-      dist *= 1 + (narrow - 1) * 0.75;
+-      height = 4.6 - 0.5 * drift + (big ? 0.5 : 0) + (narrow - 1) * 1.2;
+-      lookY = big ? 1.9 : 1.6;
++      if ((camera.aspect || 1) < 0.8) {
++        // Portrait: a high, wide shot over the arena so the hero and the big boss
++        // both fit the narrow frame. It flies above the walls, so no floor clamp.
++        dist = Math.min(len * 0.5, 2.6) + 5.0;
++        height = 15.5 - 2.0 * drift;
++        lookY = 0.6;
++        lift = true;
++      } else {
++        dist = Math.min(6.8 - 1.4 * drift, Math.max(big ? 4.2 : 3.6, len * 0.8));
++        height = 4.6 - 0.5 * drift + (big ? 0.4 : 0);
++        lookY = big ? 1.7 : 1.6;
++      }
+     } else {
+       dist = Math.max(4.4, 7.6 - 1.3 * drift);
+       height = 4.8 - 0.6 * drift;
+@@ -86,10 +93,12 @@ export function createCameraBeats({ camera, player, enemies, world, onEnd }) {
+     }
+     let cx = tx + dx * dist, cz = tz + dz * dist;
+     // Keep the camera inside the room: step in until its spot is open floor.
+-    for (let i = 0; i < 6 && !world.isWalkable(cx, cz, 0.25); i++) {
+-      dist *= 0.8;
+-      cx = tx + dx * dist;
+-      cz = tz + dz * dist;
++    if (!lift) {
++      for (let i = 0; i < 6 && !world.isWalkable(cx, cz, 0.25); i++) {
++        dist *= 0.8;
++        cx = tx + dx * dist;
++        cz = tz + dz * dist;
++      }
+     }
+     _pos.set(cx, height, cz);
+     _target.set(tx, lookY, tz);
