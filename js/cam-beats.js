@@ -57,7 +57,12 @@ export function createCameraBeats({ camera, player, enemies, world, onEnd }) {
     const u = Math.min(1, b.t / b.dur);
     const enter = smooth(Math.min(1, b.t / 0.55));
     const drift = smooth(u);
-    const tx = b.target.x, tz = b.target.z;
+    let tx = b.target.x, tz = b.target.z;
+    if (b.type === 'warden') {
+      // The Warden charges as it wakes, so the view follows its live spot.
+      const boss = enemies.getBoss();
+      if (boss && !boss.dead) { b.target.set(boss.pos.x, 0, boss.pos.z); tx = b.target.x; tz = b.target.z; }
+    }
     // Camera sits on the hero side of the subject and pushes in toward it.
     let dx = player.pos.x - tx, dz = player.pos.z - tz;
     const len = Math.hypot(dx, dz);
@@ -66,9 +71,9 @@ export function createCameraBeats({ camera, player, enemies, world, onEnd }) {
     if (b.type === 'warden') {
       // Push in toward the Warden. Stay between the hero and the Warden so the hero
       // never blocks the view when the two are close.
-      dist = Math.min(7.4 - 1.7 * drift, Math.max(2.4, len * 0.62));
-      height = 4.2 - 0.6 * drift;
-      lookY = 1.5;
+      dist = Math.min(6.8 - 1.4 * drift, Math.max(3.6, len * 0.8));
+      height = 4.6 - 0.5 * drift;
+      lookY = 1.6;
     } else {
       dist = Math.max(4.4, 7.6 - 1.3 * drift);
       height = 4.8 - 0.6 * drift;
