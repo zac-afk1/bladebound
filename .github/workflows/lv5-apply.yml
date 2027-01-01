@@ -1,0 +1,26 @@
+name: Apply ember forge patch
+
+on:
+  push:
+    paths:
+      - tools/_r4.trigger
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patches and push
+        run: |
+          git apply tools/_r1.patch
+          git apply tools/_r2.patch
+          git apply tools/_r3.patch
+          git rm -q tools/_r1.patch tools/_r2.patch tools/_r3.patch tools/_r4.trigger .github/workflows/lv5-apply.yml
+          git config user.name "Bladebound Bot"
+          git config user.email "bladebound@users.noreply.github.com"
+          git add js
+          git commit -m "Ember Forge level, The Forge Warden boss, ember theme and bigger Crystal Warden"
+          git push origin HEAD:main
