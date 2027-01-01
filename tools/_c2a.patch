@@ -1,0 +1,148 @@
+diff --git a/js/level-themes.js b/js/level-themes.js
+index 4299de7..8035458 100644
+--- a/js/level-themes.js
++++ b/js/level-themes.js
+@@ -96,14 +96,14 @@ export const THEMES = {
+     wall: 0x3b3138,
+     wallCap: 0x716360,
+     decor: 'ember',
+-    // A lava channel: a hot bright edge (the lip glows), then the dark molten floor far
+-    // below, like the crevasse drop in the other themes.
+-    chasmLip: 0xff7a1e,
+-    chasmLipEmissive: 0xff5a10,
+-    chasmLipGlow: 0.9,
+-    chasmSheen: 0x6a1a08,
+-    chasmEmissive: 0x4a1204,
+-    chasmGlow: 1.0,
++    // A lava channel: a dark crust lip (broken by crust chunks and bright cracks in the
++    // ember decor), then a dark drop far below with a warm glow near the inner edges.
++    chasmLip: 0x1c1310,
++    chasmLipEmissive: 0x1e0a04,
++    chasmLipGlow: 0.35,
++    chasmSheen: 0x0d0605,
++    chasmEmissive: 0x160603,
++    chasmGlow: 0.7,
+     chasmRimY: 0.035,
+     chasmY: 0.06,
+     chasmInset: 1.0,
+@@ -458,10 +458,76 @@ export function buildEmberDecor(group, level, helper) {
+     iron.push({ ...at(0, 3.68, 0), sx: 4.4, sy: 0.14, sz: 0.46 });
+     glow.push({ ...at(0, 3.07, 0), sx: 4.2, sy: 0.07, sz: 0.14 });
+   }
++  // Lava detail: the raised lip stays, but dark crust chunks and small bright cracks break
++  // it up, and a warm glow inside the drop fades toward the middle. No big flat orange.
++  const crust = []; // dark crust blocks on the lip and overhanging the drop edge
++  const cracks = []; // small bright cracks on the lip
++  const lavaGlow = []; // additive glow bands inside the drop, near the edges
++  {
++    const used = new Uint8Array(cols * rows);
++    const isL = (c, r) => tileAt(c, r) === '~';
++    const rects = [];
++    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
++      if (!isL(c, r) || used[r * cols + c]) continue;
++      let w = 0; while (c + w < cols && isL(c + w, r) && !used[r * cols + c + w]) w++;
++      let h = 1;
++      outer: while (r + h < rows) { for (let i = 0; i < w; i++) if (!isL(c + i, r + h) || used[(r + h) * cols + c + i]) break outer; h++; }
++      for (let rr = 0; rr < h; rr++) for (let i = 0; i < w; i++) used[(r + rr) * cols + c + i] = 1;
++      rects.push({ c, r, w, h });
++    }
++    // The lip band is 0.5 wide outside the inner drop edge (chasmInset 1.0, so 0.5 a side).
++    const INSET = 0.5;
++    const addSide = (q, x0, z0, x1, z1, horizontal, flip, si) => {
++      const outerC = horizontal ? (flip < 0 ? z0 : z1) : (flip < 0 ? x0 : x1);
++      const innerC = outerC - flip * INSET;
++      const alongStart = horizontal ? x0 : z0, alongEnd = horizontal ? x1 : z1;
++      // Crust chunks on the lip band, with gaps, plus a few overhanging the drop edge.
++      const len = alongEnd - alongStart;
++      const n = Math.max(2, Math.round(len / 0.44));
++      for (let i = 0; i < n; i++) {
++        const h = cellHash(q.c * 9 + i * 3 + si, q.r * 5 + i, 21);
++        if (h % 4 === 0) continue; // gap in the crust ring
++        const along = alongStart + (i + 0.5) * (len / n) + ((h % 7) - 3) * 0.05;
++        const ac = outerC - flip * (0.25 + ((h % 5) - 2) * 0.04);
++        const cw = 0.28 + (h % 4) * 0.075;
++        const cl = 0.3 + ((h >> 2) % 4) * 0.08;
++        const chh = 0.045 + (h % 4) * 0.017;
++        const ry = ((h % 5) - 2) * 0.07;
++        if (horizontal) crust.push({ x: along, y: 0.035 + chh / 2, z: ac, sx: cl, sy: chh, sz: cw, ry });
++        else crust.push({ x: ac, y: 0.035 + chh / 2, z: along, sx: cw, sy: chh, sz: cl, ry });
++        if (h % 3 === 0) {
++          const ic = innerC + flip * 0.045;
++          const ow = 0.14 + (h % 3) * 0.03, ol = 0.24 + (h % 4) * 0.06, oh = 0.035 + (h % 3) * 0.012;
++          if (horizontal) crust.push({ x: along + 0.12, y: 0.045 + oh / 2, z: ic, sx: ol, sy: oh, sz: ow, ry: ((h % 3) - 1) * 0.1 });
++          else crust.push({ x: ic, y: 0.045 + oh / 2, z: along + 0.12, sx: ow, sy: oh, sz: ol, ry: ((h % 3) - 1) * 0.1 });
++        }
++        if (h % 4 === 1) {
++          const cc = outerC - flip * (0.22 + (h % 3) * 0.08);
++          const kw = 0.04 + (h % 3) * 0.012, kl = 0.12 + (h % 5) * 0.045;
++          const kry = (((h >> 3) % 5) - 2) * 0.15;
++          if (horizontal) cracks.push({ x: along + 0.16, y: 0.052, z: cc, sx: kl, sy: 0.018, sz: kw, ry: kry });
++          else cracks.push({ x: cc, y: 0.052, z: along + 0.16, sx: kw, sy: 0.018, sz: kl, ry: kry });
++        }
++      }
++    };
++    for (const q of rects) {
++      const x0 = centerX(q.c) - TILE / 2, x1 = centerX(q.c + q.w - 1) + TILE / 2;
++      const z0 = centerZ(q.r) - TILE / 2, z1 = centerZ(q.r + q.h - 1) + TILE / 2;
++      addSide(q, x0, z0, x1, z1, true, -1, 0);
++      addSide(q, x0, z0, x1, z1, true, 1, 1);
++      addSide(q, x0, z0, x1, z1, false, -1, 2);
++      addSide(q, x0, z0, x1, z1, false, 1, 3);
++      // One glow quad over the inner area of the drop (warm near the edges, dark middle).
++      const ix0 = x0 + INSET, ix1 = x1 - INSET, iz0 = z0 + INSET, iz1 = z1 - INSET;
++      if (ix1 - ix0 > 0.1 && iz1 - iz0 > 0.1) lavaGlow.push({ x: (ix0 + ix1) / 2, y: 0.066, z: (iz0 + iz1) / 2, sx: ix1 - ix0, sz: iz1 - iz0 });
++    }
++  }
+   const matIron = new THREE.MeshLambertMaterial({ color: 0x2c2629, emissive: 0x120806, emissiveIntensity: 0.2, flatShading: true });
+   const matStone = new THREE.MeshLambertMaterial({ color: 0x6a5a52, emissive: 0x1c100a, emissiveIntensity: 0.25, flatShading: true });
+   const matGlow = new THREE.MeshLambertMaterial({ color: 0xff7a22, emissive: 0xff5a10, emissiveIntensity: 0.95 });
+   const matSlag = new THREE.MeshLambertMaterial({ color: 0x261d1b, flatShading: true });
++  const matCrust = new THREE.MeshLambertMaterial({ color: 0x231713, emissive: 0x160704, emissiveIntensity: 0.35, flatShading: true });
++  const matCrack = new THREE.MeshLambertMaterial({ color: 0xff9a32, emissive: 0xff5a10, emissiveIntensity: 1.1, flatShading: true });
+   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+   const place = (geo, mat, list, set, shadow) => {
+     if (!list.length) return;
+@@ -484,6 +550,43 @@ export function buildEmberDecor(group, level, helper) {
+   place(new THREE.BoxGeometry(1, 1, 1), matStone, stone, boxSet, true);
+   place(new THREE.BoxGeometry(1, 1, 1), matGlow, glow, boxSet, false);
+   place(new THREE.IcosahedronGeometry(1, 0), matSlag, slag, (k) => { _p.set(k.x, k.y, k.z); _s.set(k.r, k.r * 0.75, k.r); }, true);
++  place(new THREE.BoxGeometry(1, 1, 1), matCrust, crust, boxSet, false);
++  place(new THREE.BoxGeometry(1, 1, 1), matCrack, cracks, boxSet, false);
++  if (lavaGlow.length) {
++    // Each lava drop gets one additive glow quad over its inner area: warm near the edges,
++    // fading to nothing in the middle. One small canvas texture and one draw call.
++    const S = 128;
++    const cv = document.createElement('canvas');
++    cv.width = S; cv.height = S;
++    const ctx = cv.getContext('2d');
++    const img = ctx.createImageData(S, S);
++    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
++      const d = Math.min((x + 0.5) / S, 1 - (x + 0.5) / S, (y + 0.5) / S, 1 - (y + 0.5) / S);
++      let t = Math.max(0, 1 - d / 0.32);
++      t = Math.pow(t, 1.8);
++      const n = 0.8 + 0.2 * Math.abs(Math.sin(x * 0.37 + y * 0.21) * Math.cos(y * 0.33 - x * 0.17));
++      const i = (y * S + x) * 4;
++      img.data[i] = 255; img.data[i + 1] = 92; img.data[i + 2] = 26;
++      img.data[i + 3] = Math.round(Math.max(0, Math.min(1, t * n)) * 255);
++    }
++    ctx.putImageData(img, 0, 0);
++    const gTex = new THREE.CanvasTexture(cv);
++    gTex.colorSpace = THREE.SRGBColorSpace;
++    const gGeo = new THREE.PlaneGeometry(1, 1);
++    gGeo.rotateX(-Math.PI / 2);
++    const gMat = new THREE.MeshBasicMaterial({ map: gTex, color: 0xffffff, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false });
++    const gim = new THREE.InstancedMesh(gGeo, gMat, lavaGlow.length);
++    _e.set(0, 0, 0); _q.setFromEuler(_e);
++    for (let i = 0; i < lavaGlow.length; i++) {
++      const k = lavaGlow[i];
++      _p.set(k.x, k.y, k.z); _s.set(k.sx, 1, k.sz);
++      _m.compose(_p, _q, _s);
++      gim.setMatrixAt(i, _m);
++    }
++    gim.instanceMatrix.needsUpdate = true;
++    gim.frustumCulled = false;
++    group.add(gim);
++  }
+ }
+ 
+ export function getTheme(name) {
