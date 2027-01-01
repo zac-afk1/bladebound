@@ -801,10 +801,11 @@
   .bst-tier-label { flex-basis: 22px; }
 }
 
-@media (max-height: 560px) and (orientation: landscape) and (max-width: 760px) {
+@media (max-height: 560px) and (orientation: landscape) {
   .bst-head { padding-top: 5px; padding-bottom: 6px; }
-  .bst-kicker { display: none; }
+  .bst-kicker, .bst-blurb { display: none; }
   .bst-title { font-size: 19px; }
+  .bst { max-height: none; }
 }
 
 @keyframes bstFrameIn {
