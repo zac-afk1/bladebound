@@ -230,7 +230,9 @@
   .class-skill { font-size: 7.5px; padding: 2px 6px; }
   .class-back { min-height: 34px; font-size: 12px; padding: 0 18px; }
   .action-buttons { gap: 8px; }
-  .action-buttons .attack-btn { width: 78px; height: 78px; }
-  .action-buttons .dodge-btn { width: 54px; height: 54px; }
-  .action-buttons .skill-btn { width: 54px; height: 54px; }
+  .action-buttons .attack-btn { width: 84px; height: 84px; }
+  .action-buttons .dodge-btn { width: 62px; height: 62px; }
+  .action-buttons .skill-btn { width: 62px; height: 62px; }
+  .action-buttons .skill-btn .skill-icon,
+  .action-buttons .skill-btn .skill-icon .icon { width: 24px; height: 24px; }
 }

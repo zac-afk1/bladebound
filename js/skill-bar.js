@@ -30,8 +30,9 @@ const CSS_TEXT = `
   .skill-bar-btn .sbb-icon,.skill-bar-btn .sbb-icon .icon{width:19px;height:19px}
 }
 @media (max-height:560px) and (orientation:landscape){
-  .skill-bar{bottom:calc(102px + var(--safe-bottom))}
-  .skill-bar-btn{width:42px;height:42px}
+  .skill-bar{left:auto;right:calc(16px + var(--safe-right));bottom:calc(106px + var(--safe-bottom));transform:none;gap:8px}
+  .skill-bar-btn{width:54px;height:54px}
+  .skill-bar-btn .sbb-icon,.skill-bar-btn .sbb-icon .icon{width:24px;height:24px}
 }
 `;
 
