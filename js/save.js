@@ -21,6 +21,8 @@ function emptyEquipped() {
 // Rooms 0..7 (8 rooms); the Throne of Ash is room 5, rooms 6 and 7 sit before it.
 const MAX_ROOM = 7;
 const MAX_CHEST = 63;
+// The seven planned levels, in gate order.
+const LEVEL_KEYS = ['ashen-gate', 'hall-of-bones', 'ossuary', 'crystal-hollow', 'ember-forge', 'wardens-crypt', 'throne-of-ash'];
 
 export function newSettings() {
   return { mute: false, shake: true };
@@ -54,6 +56,9 @@ export function newState() {
     bag: [],
     room: 0,
     map: '',
+    hub: true,
+    progress: { cleared: [], current: 'ashen-gate' },
+    shop: { seed: 1, restockAt: 0 },
     position: { x: 0, z: 5.2 },
     flags: { bossDefeated: false, openedChests: [], keyHeld: false, wardenDefeated: false, beaconLit: false },
     run: newRun(),
@@ -98,6 +103,21 @@ export function sanitizeState(raw) {
   base.room = Math.round(clamp(raw.room, 0, MAX_ROOM, 0));
   // Which planned map the saved position belongs to. Old saves have none: they restart at the map's start tile.
   base.map = typeof raw.map === 'string' ? raw.map.slice(0, 32) : '';
+  // Where the hero is: the hub (true) or a level run (false). Old saves have no hub field: they load into Hearthhold.
+  base.hub = raw.hub !== false;
+  // Level progress. Old saves start with nothing cleared.
+  const prog = raw.progress && typeof raw.progress === 'object' ? raw.progress : {};
+  const cleared = Array.isArray(prog.cleared) ? prog.cleared.filter((k) => LEVEL_KEYS.includes(k)) : [];
+  base.progress = {
+    cleared: [...new Set(cleared)],
+    current: LEVEL_KEYS.includes(prog.current) ? prog.current : 'ashen-gate',
+  };
+  // Shop stock seed and restock counter (bumped when a level is cleared).
+  const sh = raw.shop && typeof raw.shop === 'object' ? raw.shop : {};
+  base.shop = {
+    seed: Math.round(clamp(sh.seed, 1, 99999999, 1)),
+    restockAt: Math.round(clamp(sh.restockAt, 0, 9999999, 0)),
+  };
 
   const pos = raw.position && typeof raw.position === 'object' ? raw.position : {};
   base.position = {
