@@ -3,7 +3,7 @@
 
 import { ensureState } from './inventory.js';
 import { xpNeeded } from './player.js';
-import { STORY } from './story.js';
+import { STORY, levelStory } from './story.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -48,11 +48,12 @@ export class UI {
       gold: el('gold-value'), bagCount: el('bag-count'), roomKicker: el('room-kicker'),
       roomName: el('room-name'), objective: el('objective'),
       keyState: el('key-state'), beaconState: el('beacon-state'),
-      clearedSummary: el('level-clear-summary'),
+      clearedSummary: el('level-clear-summary'), clearedEyebrow: el('level-clear-eyebrow'),
       bossBar: el('boss-bar'), bossName: el('boss-name'), bossHpText: el('boss-hp-text'), bossFill: el('boss-fill'),
       toastStack: el('toast-stack'), floatLayer: el('float-layer'),
       hitVignette: el('hit-vignette'), lowHpVignette: el('low-hp-vignette'),
       roomBanner: el('room-banner'), roomBannerKicker: el('room-banner-kicker'), roomBannerTitle: el('room-banner-title'),
+      roomBannerGoal: el('room-banner-goal'), roomBannerNote: el('room-banner-note'),
       levelupBanner: el('levelup-banner'), levelupLevel: el('levelup-level'),
       pauseSummary: el('pause-summary'), deathSummary: el('death-summary'), victorySummary: el('victory-summary'),
       continueMeta: el('continue-meta'), boot: el('boot'), bootText: el('boot-text'),
@@ -162,9 +163,10 @@ export class UI {
   }
 
   /** The "Level cleared" card shown after walking into the open exit gate. */
-  showCleared(visible, summary = '') {
+  showCleared(visible, summary = '', eyebrow = '') {
     if (visible) {
       this.els.clearedSummary.textContent = summary || STORY.level1.clearedSummary;
+      if (this.els.clearedEyebrow) this.els.clearedEyebrow.textContent = eyebrow || STORY.level1.title;
       setVisible(this.screens.cleared, true);
       this.buttons.clearedTitle.focus({ preventScroll: true });
     } else {
@@ -196,7 +198,8 @@ export class UI {
   // ------------------------------------------------------------ HUD
   /** Level name and kicker. No room counter: the map is one place. */
   setLevel(level) {
-    const L = STORY[level && level.storyKey ? level.storyKey : 'level1'] || STORY.level1;
+    const key = level ? (level.id || level.key || (level.storyKey === 'level1' ? 'ashen-gate' : null)) : null;
+    const L = levelStory(key);
     this.els.roomKicker.textContent = STORY.world;
     this.els.roomName.textContent = (level && level.name) || L.title;
     this._levelStory = L;
@@ -273,6 +276,7 @@ export class UI {
     if (!active) {
       if (this._bossShown) {
         this._bossShown = false;
+        this.els.bossBar.classList.remove('is-waking');
         this.els.bossBar.classList.add('is-hidden');
         this.els.bossBar.setAttribute('aria-hidden', 'true');
       }
@@ -293,6 +297,15 @@ export class UI {
     }
   }
 
+  /** Replay the boss bar slide-in (used the first time the Warden wakes). */
+  pulseBoss() {
+    const bar = this.els.bossBar;
+    if (!bar) return;
+    bar.classList.remove('is-waking');
+    void bar.offsetWidth;
+    bar.classList.add('is-waking');
+  }
+
   setDodgeReady(ready) {
     if (ready === this._dodgeReady) return;
     this._dodgeReady = ready;
@@ -300,15 +313,18 @@ export class UI {
   }
 
   // ------------------------------------------------------------ feedback
-  showBanner(kicker, title) {
+  /** Level intro banner: kicker, title, plus optional goal line and one line of story. */
+  showBanner(kicker, title, goal = '', note = '') {
     const node = this.els.roomBanner;
     this.els.roomBannerKicker.textContent = kicker;
     this.els.roomBannerTitle.textContent = title;
+    if (this.els.roomBannerGoal) this.els.roomBannerGoal.textContent = goal || '';
+    if (this.els.roomBannerNote) this.els.roomBannerNote.textContent = note || '';
     node.classList.remove('is-visible');
     void node.offsetWidth;
     node.classList.add('is-visible');
     window.clearTimeout(this._bannerTimer);
-    this._bannerTimer = window.setTimeout(() => node.classList.remove('is-visible'), 2900);
+    this._bannerTimer = window.setTimeout(() => node.classList.remove('is-visible'), note ? 3800 : 2900);
   }
 
   showLevelUp(level) {
