@@ -534,16 +534,17 @@ fxCall('playerHurt', { x: player.pos.x, z: player.pos.z });
 if (player.dead) onPlayerDeath();
 }
 
-/** The Warden bar only shows when the hero is past the north door or close to the Warden. */
+/** The Warden bar shows only while the hero is in the arena and the Warden is awake (or close). */
 function bossForHud() {
 const b = enemies.getBoss();
 if (!b) return null;
-const dx = b.pos.x - player.pos.x, dz = b.pos.z - player.pos.z;
-const near = dx * dx + dz * dz < 9 * 9;
 const door = world.getInfo().door;
-const pastDoor = !!door && player.pos.z < door.z - 1;
-if (!near && !pastDoor) return null;
-return b;
+// The entry hall and the south rooms keep the bar hidden until the hero is past the north door.
+if (!door || player.pos.z >= door.z - 1) return null;
+const dx = b.pos.x - player.pos.x, dz = b.pos.z - player.pos.z;
+const near = dx * dx + dz * dz < 6 * 6;
+const awake = b.state !== 'idle';
+return awake || near ? b : null;
 }
 
 const enemyCtx = {
@@ -725,9 +726,13 @@ if (typeof f.wardenDefeated !== 'boolean') f.wardenDefeated = false;
 if (typeof f.beaconLit !== 'boolean') f.beaconLit = false;
 if (!Array.isArray(f.openedChests)) f.openedChests = [];
 const start = world.getInfo().start;
-if (!world.isWalkable(state.position.x, state.position.z, HERO_RADIUS)) {
+const levelId = world.getLevel().id;
+// A new run always starts on S. A save from another or an older map also restarts on S.
+const onThisMap = !isNew && state.map === levelId;
+if (!onThisMap || !world.isWalkable(state.position.x, state.position.z, HERO_RADIUS)) {
 state.position = { x: start.x, z: start.z };
 }
+state.map = levelId;
 victoryTimer = -1;
 saveDirty = false;
 ui.hideAllModals();
