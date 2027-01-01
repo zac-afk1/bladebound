@@ -1,0 +1,211 @@
+diff --git a/js/level-themes.js b/js/level-themes.js
+index b3a80d6..4299de7 100644
+--- a/js/level-themes.js
++++ b/js/level-themes.js
+@@ -3,6 +3,8 @@
+ // bones (level 2): bone white stone, cold pale light, dust, skulls and bone piles.
+ // ossuary (level 3): the bone library below, cooler stone, wall niches of skulls, bone stacks.
+ // crystal (level 4): ice caves, cold blue-white stone, ice stalagmites, frost and crevasses.
++// ember (level 5): the forge below, dark basalt and iron, a warm floor with ember glow
++// lines, anvils, slag piles and lava channels with glowing edges.
+ // Theme props are drawn in code with instanced meshes, so the draw cost stays low.
+ 
+ import * as THREE from './vendor/three.module.js';
+@@ -86,6 +88,30 @@ export const THEMES = {
+     coldFlame: true,
+     sky: 0x0a1622,
+   },
++  // Level 5: the forge that made the Hollow King's crown. Dark basalt and iron, a warm
++  // stone floor with faint glowing ember lines and orange-red forge light.
++  ember: {
++    floor: [0x4a3831, 0x5c463b, 0x6e5345, 0x352722],
++    outerFloor: [0x0d0706, 0x140b09, 0x1c0f0c, 0x070403],
++    wall: 0x3b3138,
++    wallCap: 0x716360,
++    decor: 'ember',
++    // A lava channel: a hot bright edge (the lip glows), then the dark molten floor far
++    // below, like the crevasse drop in the other themes.
++    chasmLip: 0xff7a1e,
++    chasmLipEmissive: 0xff5a10,
++    chasmLipGlow: 0.9,
++    chasmSheen: 0x6a1a08,
++    chasmEmissive: 0x4a1204,
++    chasmGlow: 1.0,
++    chasmRimY: 0.035,
++    chasmY: 0.06,
++    chasmInset: 1.0,
++    torchLight: 0xff7a30,
++    torchIntensity: 16,
++    coldFlame: false,
++    sky: 0x120806,
++  },
+ };
+ 
+ /** Helper for the ossuary theme: one shared hash for stable placement. */
+@@ -346,6 +372,120 @@ export function buildCrystalDecor(group, level, helper) {
+   }, true);
+ }
+ 
++/**
++ * Draw the ember decor: iron anvils and slag piles at the edge of floor tiles, stone bridges
++ * over the lava channels, thin glowing ember lines on the floor, and stone and iron arches
++ * over the gateways. A few InstancedMesh objects keep the draw cost low for phones.
++ */
++export function buildEmberDecor(group, level, helper) {
++  const { cols, rows, TILE, centerX, centerZ } = helper;
++  const tileAt = (c, r) => (r >= 0 && r < rows && c >= 0 && c < cols) ? level.tiles[r][c] : '#';
++  const isOpen = (ch) => ch !== '#' && ch !== '~' && ch !== 'P';
++  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
++  const iron = []; // anvils, arch posts and bands, bridge kerbs (y is the centre)
++  const stone = []; // bridge slabs, arch bases and beams
++  const glow = []; // thin hot ember strips on the floor, under the arches, in the slag
++  const slag = []; // dark slag lumps at the foot of walls
++  const box = (list, x, y, z, sx, sy, sz, ry) => list.push({ x, y, z, sx, sy, sz, ry: ry || 0 });
++  let anvils = 0, slags = 0, lines = 0;
++  for (let r = 0; r < rows; r++) {
++    for (let c = 0; c < cols; c++) {
++      const ch = tileAt(c, r);
++      if (!isOpen(ch)) continue;
++      const x = centerX(c), z = centerZ(r);
++      const h = cellHash(c, r, 5);
++      // Stone bridge over a lava channel: a slab on the tile, dark kerbs on the lava sides.
++      const ns = tileAt(c, r - 1) === '~' && tileAt(c, r + 1) === '~';
++      const ew = tileAt(c - 1, r) === '~' && tileAt(c + 1, r) === '~';
++      if (ns || ew) {
++        box(stone, x, 0.035, z, 1.96, 0.07, 1.96, 0);
++        if (ns) {
++          box(iron, x, 0.16, z - 0.9, 1.9, 0.26, 0.14, 0);
++          box(iron, x, 0.16, z + 0.9, 1.9, 0.26, 0.14, 0);
++        } else {
++          box(iron, x - 0.9, 0.16, z, 0.14, 0.26, 1.9, 0);
++          box(iron, x + 0.9, 0.16, z, 0.14, 0.26, 1.9, 0);
++        }
++      }
++      // Ember glow line on the floor edge beside lava.
++      if (lines < 44) {
++        for (const [dc, dr] of dirs) {
++          if (tileAt(c + dc, r + dr) !== '~') continue;
++          if (h % 2 === 1) continue;
++          box(glow, x + dc * 0.82, 0.03, z + dr * 0.82, dr !== 0 ? 1.5 : 0.07, 0.03, dr !== 0 ? 0.07 : 1.5, 0);
++          lines++;
++          break;
++        }
++      }
++      // Faint ember crack line across some plain floor tiles.
++      if (ch === '.' && h % 11 === 0 && lines < 40) {
++        box(glow, x, 0.028, z, 1.1, 0.028, 0.055, (h % 3) * 0.5 - 0.5);
++        lines++;
++      }
++      // Anvil or slag pile at the edge of a floor tile against a wall.
++      for (const [dc, dr] of dirs) {
++        if (tileAt(c + dc, r + dr) !== '#') continue;
++        const ax = x + dc * 0.62, az = z + dr * 0.62;
++        const along = dr !== 0;
++        const ry = along ? 0 : Math.PI / 2;
++        if (h % 4 === 0 && anvils < 12) {
++          box(iron, ax, 0.3, az, 0.36, 0.6, 0.36, 0);
++          box(iron, ax, 0.68, az, 0.76, 0.16, 0.36, ry);
++          box(iron, ax + (along ? 0.44 : 0), 0.7, az + (along ? 0 : 0.44), 0.28, 0.12, 0.22, ry);
++          anvils++;
++        } else if (h % 5 === 0 && slags < 14) {
++          slag.push({ x: ax, y: 0.16, z: az, r: 0.24 + (h % 3) * 0.04, ry: h * 0.02 });
++          box(glow, ax + (along ? 0.16 : 0), 0.11, az + (along ? 0 : 0.16), 0.16, 0.1, 0.16, 0);
++          slags++;
++        }
++        break;
++      }
++    }
++  }
++  // Stone and iron arches over the gateways: iron posts, stone beam, a hot ember line below.
++  for (const a of level.arches || []) {
++    const ax = centerX(a.col), az = centerZ(a.row);
++    const ry = a.rot || 0;
++    const cs = Math.cos(ry), sn = Math.sin(ry);
++    const at = (lx, ly, lz) => ({ x: ax + lx * cs + lz * sn, y: ly, z: az - lx * sn + lz * cs, ry });
++    for (const side of [-1, 1]) {
++      iron.push({ ...at(side * 2.3, 1.7, 0), sx: 0.52, sy: 3.4, sz: 0.56 });
++      stone.push({ ...at(side * 2.3, 0.22, 0), sx: 0.86, sy: 0.44, sz: 0.9 });
++      stone.push({ ...at(side * 2.3, 3.5, 0), sx: 0.68, sy: 0.28, sz: 0.74 });
++      iron.push({ ...at(side * 2.3, 2.6, 0), sx: 0.6, sy: 0.14, sz: 0.64 });
++    }
++    stone.push({ ...at(0, 3.36, 0), sx: 5.6, sy: 0.5, sz: 0.66 });
++    iron.push({ ...at(0, 3.68, 0), sx: 4.4, sy: 0.14, sz: 0.46 });
++    glow.push({ ...at(0, 3.07, 0), sx: 4.2, sy: 0.07, sz: 0.14 });
++  }
++  const matIron = new THREE.MeshLambertMaterial({ color: 0x2c2629, emissive: 0x120806, emissiveIntensity: 0.2, flatShading: true });
++  const matStone = new THREE.MeshLambertMaterial({ color: 0x6a5a52, emissive: 0x1c100a, emissiveIntensity: 0.25, flatShading: true });
++  const matGlow = new THREE.MeshLambertMaterial({ color: 0xff7a22, emissive: 0xff5a10, emissiveIntensity: 0.95 });
++  const matSlag = new THREE.MeshLambertMaterial({ color: 0x261d1b, flatShading: true });
++  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
++  const place = (geo, mat, list, set, shadow) => {
++    if (!list.length) return;
++    const im = new THREE.InstancedMesh(geo, mat, list.length);
++    for (let i = 0; i < list.length; i++) {
++      const k = list[i];
++      set(k);
++      _e.set(k.rx || 0, k.ry || 0, k.rz || 0);
++      _q.setFromEuler(_e);
++      _m.compose(_p, _q, _s);
++      im.setMatrixAt(i, _m);
++    }
++    im.instanceMatrix.needsUpdate = true;
++    im.receiveShadow = !!shadow;
++    im.frustumCulled = false;
++    group.add(im);
++  };
++  const boxSet = (k) => { _p.set(k.x, k.y, k.z); _s.set(k.sx, k.sy, k.sz); };
++  place(new THREE.BoxGeometry(1, 1, 1), matIron, iron, boxSet, true);
++  place(new THREE.BoxGeometry(1, 1, 1), matStone, stone, boxSet, true);
++  place(new THREE.BoxGeometry(1, 1, 1), matGlow, glow, boxSet, false);
++  place(new THREE.IcosahedronGeometry(1, 0), matSlag, slag, (k) => { _p.set(k.x, k.y, k.z); _s.set(k.r, k.r * 0.75, k.r); }, true);
++}
++
+ export function getTheme(name) {
+   return THEMES[name] || THEMES.ashen;
+ }
+diff --git a/js/world.js b/js/world.js
+index 1c325f6..e987c07 100644
+--- a/js/world.js
++++ b/js/world.js
+@@ -10,7 +10,8 @@ import LEVEL from './levels/level1.js';
+ import LEVEL2 from './levels/level2.js';
+ import LEVEL3 from './levels/level3.js';
+ import LEVEL4 from './levels/level4.js';
+-import { getTheme, buildBoneDecor, buildOssuaryDecor, buildCrystalDecor } from './level-themes.js';
++import LEVEL5 from './levels/level5.js';
++import { getTheme, buildBoneDecor, buildOssuaryDecor, buildCrystalDecor, buildEmberDecor } from './level-themes.js';
+ 
+ export const TILE = 2.0;
+ export const WALL_HEIGHT = 3.8;
+@@ -18,9 +19,10 @@ export const WALL_HEIGHT = 3.8;
+ export const ROOMS = [];
+ export const CORRIDORS = [];
+ 
+-const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2, 'ossuary': LEVEL3, 'crystal-hollow': LEVEL4 };
++const LEVELS = { 'ashen-gate': LEVEL, 'hall-of-bones': LEVEL2, 'ossuary': LEVEL3, 'crystal-hollow': LEVEL4, 'ember-forge': LEVEL5 };
+ const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', 'L', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+-const SOLID = new Set(['#', 'P']);
++// Walls, pillars and hazards (pits, crevasses, lava) all block walking.
++const SOLID = new Set(['#', 'P', '~']);
+ 
+ let level = LEVEL;
+ let theme = getTheme(level.theme);
+@@ -177,7 +179,7 @@ function buildChasms(group) {
+   }
+   if (!rects.length) return;
+   const plane = new THREE.PlaneGeometry(1, 1);
+-  const lip = new THREE.MeshLambertMaterial({ color: theme.chasmLip });
++  const lip = new THREE.MeshLambertMaterial({ color: theme.chasmLip, emissive: theme.chasmLipEmissive || 0x000000, emissiveIntensity: theme.chasmLipGlow || 0 });
+   const water = new THREE.MeshLambertMaterial({ color: theme.chasmSheen, emissive: theme.chasmEmissive, emissiveIntensity: theme.chasmGlow });
+   for (const q of rects) {
+     const sx = q.w * TILE, sz = q.h * TILE;
+@@ -589,6 +591,9 @@ function buildStatic() {
+   else if (theme.decor === 'crystal') {
+     buildCrystalDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
+   }
++  else if (theme.decor === 'ember') {
++    buildEmberDecor(staticGroup, level, { cols, rows, TILE, centerX, centerZ });
++  }
+   buildWalls(staticGroup);
+   walked = new Uint8Array(cols * rows);
+ }
