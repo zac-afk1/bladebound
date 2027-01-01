@@ -34,6 +34,8 @@ const CSS_TEXT = `
   .skill-bar-btn{width:54px;height:54px}
   .skill-bar-btn .sbb-icon,.skill-bar-btn .sbb-icon .icon{width:24px;height:24px}
 }
+/* Used by .hit-vignette.is-hit in css/style.css. */
+@keyframes hitFlash{0%{opacity:.95}100%{opacity:0}}
 `;
 
 function injectCss() {
