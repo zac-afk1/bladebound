@@ -1,0 +1,221 @@
+diff --git a/js/hub-ui.js b/js/hub-ui.js
+index d23156f..06dcb2d 100644
+--- a/js/hub-ui.js
++++ b/js/hub-ui.js
+@@ -127,8 +127,8 @@ export function createHubUI(opts = {}) {
+   let noteTimer = 0;
+   let lastSaelKey = null;
+   // Levels the gate list can open (Sael's "next level is open" talk uses this too).
+-  // The Ossuary opens once the Hall of Bones is cleared.
+-  const OPEN_LEVELS = new Set(['ashen-gate', 'hall-of-bones', 'ossuary']);
++  // Each level opens once the one before it is cleared.
++  const OPEN_LEVELS = new Set(['ashen-gate', 'hall-of-bones', 'ossuary', 'crystal-hollow']);
+ 
+   function isOpen() { return current !== null; }
+ 
+@@ -144,18 +144,19 @@ export function createHubUI(opts = {}) {
+ 
+   function hubGoal(state) {
+     const cleared = (state && state.progress && state.progress.cleared) || [];
+-    if (cleared.includes('ossuary')) return H.goalDone;
++    if (cleared.includes('crystal-hollow')) return H.goalDone;
++    if (cleared.includes('ossuary')) return H.goalCrystal;
+     if (cleared.includes('hall-of-bones')) return H.goalOssuary;
+     if (cleared.includes('ashen-gate')) return H.goalNext;
+     return STORY.level1.goal;
+   }
+ 
+-  // The Ashen Gate is always open. The Hall of Bones opens when the Ashen Gate is cleared.
+-  // The Ossuary opens when the Hall of Bones is cleared.
++  // The Ashen Gate is always open. Each later level opens when the one before it is cleared.
+   function isLevelOpen(key, cleared) {
+     if (key === 'ashen-gate') return true;
+     if (key === 'hall-of-bones') return cleared.includes('ashen-gate');
+     if (key === 'ossuary') return cleared.includes('hall-of-bones');
++    if (key === 'crystal-hollow') return cleared.includes('ossuary');
+     return false;
+   }
+ 
+diff --git a/js/levels/level4.js b/js/levels/level4.js
+new file mode 100644
+index 0000000..f7e5e45
+--- /dev/null
++++ b/js/levels/level4.js
+@@ -0,0 +1,87 @@
++// Bladebound level 4: Crystal Hollow.
++// One hand-drawn tile map. 34 columns x 30 rows, 2.0 world units per tile.
++// Ice caves below the Ossuary: a frozen entry hall, a wide glittering gallery with
++// ice pillars and two crevasses, two side caves, the locked north door, a small arena
++// and the beacon chamber. The Crystal Warden keeps the arena.
++//
++// Legend (the same as level 1, 2 and 3):
++//   #  wall            .  floor           S  player start    E  exit gate
++//   B  beacon          D  locked door     K  the Hollow Key 1-8  enemy spawn groups
++//   W  the Crystal Warden  C  chest       T  torch (floor tile, torch on the wall beside it)
++//   P  pillar (ice pillar) ~  crevasse     L  lore tablet
++//
++// Route, south to north:
++//   frozen entry hall (S) with a tablet -> wide gallery (ice pillars, two crevasses,
++//   two groups) -> west side cave (Hollow Key K, one chest, one group)
++//   and east side cave (one chest, one group, a tablet) -> north corridor -> locked door (D)
++//   -> small arena (W, two groups) -> beacon chamber (B, one chest, one group)
++//   -> exit gate (E) in the far north wall.
++// The crevasse strips leave open floor on both sides, so the side caves, the key and the
++// door are always reachable. The key is always reachable before the door.
++
++export default {
++  id: 'crystal-hollow',
++  name: 'Crystal Hollow',
++  storyKey: 'crystal-hollow',
++  tile: 2.0,
++  tiles: [
++    '################E#################',
++    '###########............###########',
++    '###########...8.....C..###########',
++    '###########......B.....###########',
++    '###########T..........T###########',
++    '###############...################',
++    '########..P............P..########',
++    '########.T....6.......T...########',
++    '########..P............P..########',
++    '########........W.........########',
++    '########..................########',
++    '########..P....7.....P....########',
++    '########..................########',
++    '################D#################',
++    '####..........................####',
++    '#######....................#######',
++    '###...#..P.~~........~~.P..#...###',
++    '###.K.#....~~........~~....#L..###',
++    '###.4.#....~~..2...........#...###',
++    '###........~~....3.............###',
++    '###...#.T................T.#.C.###',
++    '###.C.#..P..............P..#.5.###',
++    '###...#....................#...###',
++    '#######....................#######',
++    '###########............###########',
++    '###########............###########',
++    '##########.T....S....T..##########',
++    '##########....1.........##########',
++    '##########..L...........##########',
++    '##################################',
++  ],
++  groups: {
++    '1': { kind: 'slime', count: 3, radius: 2.0 },
++    '2': { kind: 'skeleton', count: 2, radius: 1.6 },
++    '3': { kind: 'imp', count: 2, radius: 2.2 },
++    '4': { kind: 'slime', count: 2, radius: 1.2 },
++    '5': { kind: 'caster', count: 1, radius: 1.0 },
++    '6': { kind: 'skeleton', count: 2, radius: 1.8 },
++    '7': { kind: 'brute', count: 1, radius: 1.0 },
++    '8': { kind: 'slime', count: 2, radius: 1.8 },
++  },
++  warden: { kind: 'crystal', name: 'The Crystal Warden' },
++  chests: [
++    { id: 1, loot: { gold: 24, gear: 'uncommon' } },
++    { id: 2, loot: { gold: 30, gear: 'rare' } },
++    { id: 3, loot: { gold: 26, gear: 'uncommon' } },
++  ],
++  tablets: [
++    { id: 'hollow', col: 12, row: 28, rot: Math.PI },
++    { id: 'warden', col: 28, row: 17, rot: Math.PI / 2 },
++  ],
++  // Ice arches over the gateways (drawn in code from the crystal theme).
++  arches: [
++    { col: 16.5, row: 24, rot: 0 },
++    { col: 16.5, row: 19, rot: 0 },
++    { col: 16.5, row: 14, rot: 0 },
++  ],
++  lighting: { hemi: 1.2, hemiSky: 0xd4ecff, hemiGround: 0x2e4052, sun: 2.0, fogNear: 22, fogFar: 52, sky: 0x0a1622, sunColor: 0xe2f4ff, rim: 0.8 },
++  theme: 'crystal',
++};
+diff --git a/js/main.js b/js/main.js
+index 67a2513..b7672ba 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -937,11 +937,12 @@ shell.tick(state);
+ 
+ /** Start one level of the Ember Gate list. Each level needs the one before it cleared. */
+ function startLevel(id) {
+-const openIds = ['ashen-gate', 'hall-of-bones', 'ossuary'];
++const openIds = ['ashen-gate', 'hall-of-bones', 'ossuary', 'crystal-hollow'];
+ if (!openIds.includes(id)) return;
+ const cleared = (state.progress && Array.isArray(state.progress.cleared)) ? state.progress.cleared : [];
+ if (id === 'hall-of-bones' && !cleared.includes('ashen-gate')) return;
+ if (id === 'ossuary' && !cleared.includes('hall-of-bones')) return;
++if (id === 'crystal-hollow' && !cleared.includes('ossuary')) return;
+ if (charWindow.isOpen()) charWindow.close();
+ hubUI.close();
+ hubUI.setHubVisible(false);
+diff --git a/js/story.js b/js/story.js
+index 1e6b7d6..0d53ceb 100644
+--- a/js/story.js
++++ b/js/story.js
+@@ -99,8 +99,33 @@ const LEVELS = {
+   'crystal-hollow': {
+     key: 'crystal-hollow',
+     title: 'Crystal Hollow',
++    kicker: 'Emberdeep \u00b7 The frozen caves below',
+     goal: 'Find the beacon in the shining caves.',
++    goalNoKey: 'Find the Hollow Key in the west cave.',
++    goalKey: 'Unlock the north door. Defeat the Crystal Warden.',
++    goalWarden: 'The Crystal Warden is down. Touch the beacon to light it.',
++    goalLit: 'The beacon burns. Leave through the open gate.',
++    done: 'The beacon burns. The way home opens.',
++    keyName: 'Hollow Key',
++    keyHeld: 'Key: held',
++    keyMissing: 'Key: not found',
++    beaconLit: 'Beacon: lit',
++    beaconDark: 'Beacon: dark',
++    doorLocked: 'Needs the Hollow Key',
++    keyFound: 'Hollow Key found! The north door is open.',
++    chestOpened: 'Chest opened!',
++    wardenName: 'The Crystal Warden',
++    wardenDown: 'The Crystal Warden falls! Light the beacon.',
++    beaconLitToast: 'The beacon burns. The way home opens.',
++    exitLocked: 'The gate is dark. Light the beacon first.',
++    clearedTitle: 'Level cleared',
++    clearedButton: 'Back to Hearthhold',
+     clearedSummary: 'The crystal caves glow warm. The beacon wakes.',
++    story: [
++      'Below the Ossuary the stone turns to blue ice.',
++      'The Crystal Warden keeps the caves, and it does not sleep.',
++      'Relight the beacon in the Crystal Hollow.',
++    ],
+   },
+   'ember-forge': {
+     key: 'ember-forge',
+@@ -233,6 +258,23 @@ export const STORY = {
+         'The dead here do not want a spark. Bring one anyway.',
+       ],
+     },
++    // Two lore tablets in level 4: the frozen entry hall and the east cave.
++    hollow: {
++      title: 'The Crystal Caves',
++      lines: [
++        'When the mountain cooled, its fire froze into blue crystal.',
++        'The crystals hold a little light, so the caves never go fully dark.',
++        'Follow the glow to the beacon, but watch the cracks in the floor.',
++      ],
++    },
++    warden: {
++      title: 'The Crystal Warden',
++      lines: [
++        'The old smiths built a knight of stone to guard the shining caves.',
++        'The cold crept into its armour and turned it hard and blue.',
++        'It slams the ice to shake the floor. Step back when the ring grows.',
++      ],
++    },
+   },
+   introCards: INTRO_CARDS,
+   levels: LEVELS,
+@@ -244,7 +286,8 @@ export const STORY = {
+     goalIdle: 'Talk to Mother Sael. Pick a level at the Ember Gate.',
+     goalNext: 'The Hall of Bones is open. Pick it at the Ember Gate.',
+     goalOssuary: 'The Ossuary is open. Pick it at the Ember Gate.',
+-    goalDone: 'The Ossuary is clear. More levels are coming soon.',
++    goalCrystal: 'Crystal Hollow is open. Pick it at the Ember Gate.',
++    goalDone: 'Crystal Hollow is clear. More levels are coming soon.',
+     talk: 'Talk to',
+     saelName: 'Mother Sael',
+     saelRole: 'Fire keeper',
