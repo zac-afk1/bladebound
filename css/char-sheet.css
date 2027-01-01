@@ -690,17 +690,17 @@
 @media (min-width: 1100px) {
   .cs { padding: 24px; }
   .cs-panel { padding: 26px 28px 28px; }
-  .cs-body { gap: 26px; }
+  .cs-body { gap: 24px; grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr); }
   .cs-grid {
-    grid-template-columns: minmax(96px, 1fr) minmax(180px, 200px) minmax(96px, 1fr);
-    gap: 12px;
+    grid-template-columns: minmax(74px, 1fr) minmax(188px, 224px) minmax(74px, 1fr);
+    gap: 10px;
   }
-  .cs-slot { min-height: 120px; padding: 10px 6px 8px; gap: 4px; }
+  .cs-slot { min-width: 0; min-height: 108px; padding: 9px 4px 8px; gap: 4px; }
   .cs-slot-label { font-size: 9.5px; }
-  .cs-slot-art { width: 64px; height: 64px; }
+  .cs-slot-art { width: 58px; height: 58px; }
   .cs-slot-name { font-size: 13.5px; }
   .cs-slot-stat { font-size: 10.5px; }
-  .cs-stage { min-height: 250px; }
+  .cs-stage { min-height: 280px; }
   .cs-stat { min-height: 40px; }
   .cs-stat dt { font-size: 15px; }
   .cs-stat dd { font-size: 17px; }
@@ -708,19 +708,66 @@
   .cs-skill-name { font-size: 19px; }
 }
 
-/* Short landscape phones: keep the doll and stats side by side when there is room. */
-@media (max-height: 560px) and (orientation: landscape) and (min-width: 720px) {
-  .cs { padding: 10px; }
-  .cs-panel { padding: 12px 16px 14px; }
-  .cs-head { padding-bottom: 8px; margin-bottom: 10px; }
-  .cs-body { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 14px; }
+/* Phone portrait: widen the stage so the hero and gear fill more of the window.
+   The four slots stay around the doll (helm above, weapon and armour at the
+   sides, ring below). */
+@media (max-width: 720px) and (orientation: portrait) {
+  .cs { padding: 8px; }
+  .cs-panel { padding: 12px 10px 14px; }
   .cs-grid {
-    grid-template-columns: minmax(72px, 1fr) minmax(128px, 190px) minmax(72px, 1fr);
-    gap: 7px;
+    grid-template-columns: minmax(0, 1fr) minmax(160px, 204px) minmax(0, 1fr);
+    gap: 6px;
   }
-  .cs-stage { min-height: 120px; aspect-ratio: 1 / 1; }
-  .cs-slot { min-height: 88px; padding: 5px 4px 4px; }
+  .cs-slot { min-width: 0; min-height: 90px; padding: 5px 3px 4px; gap: 2px; }
+  .cs-slot-label { font-size: 8px; letter-spacing: 0.1em; }
+  .cs-slot-art { width: 46px; height: 46px; }
+  .cs-slot-name { font-size: 11px; }
+  .cs-stage { min-height: 0; }
+}
+
+@media (max-width: 374px) and (orientation: portrait) {
+  .cs-grid { grid-template-columns: minmax(0, 1fr) minmax(140px, 184px) minmax(0, 1fr); }
   .cs-slot-art { width: 42px; height: 42px; }
+}
+
+/* Short landscape phones: use the wide space. The doll and the attributes sit
+   side by side, the four slots fold into two short side columns so the hero
+   stage fits on screen without scrolling, and the sheet scrolls inside the window. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .cs { padding: 6px 10px; }
+  .cs-panel { padding: 8px 12px 10px; }
+  .cs-head { gap: 9px; padding-bottom: 5px; margin-bottom: 6px; }
+  .cs-portrait { width: 38px; height: 38px; border-radius: 8px; }
+  .cs-kicker { display: none; }
+  .cs-name { margin: 0 0 1px; font-size: 20px; }
+  .cs-class-name { font-size: 13px; }
+  .cs-class-role { font-size: 10.5px; }
+  .cs-level { width: 38px; height: 40px; border-radius: 8px 8px 11px 11px; }
+  .cs-level-label { display: none; }
+  .cs-level-num { font-size: 19px; }
+  .cs-body { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 12px; align-items: start; }
+  .cs-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 176px) minmax(0, 1fr);
+    grid-template-areas:
+      "weapon stage armour"
+      "helm stage ring";
+    gap: 6px;
+    align-items: stretch;
+  }
+  .cs-stage { min-height: 0; aspect-ratio: 4 / 5; align-self: center; }
+  .cs-slot { min-width: 0; min-height: 76px; padding: 5px 3px 4px; gap: 2px; }
+  .cs-slot-label { font-size: 7.5px; letter-spacing: 0.1em; }
+  .cs-slot-art { width: 38px; height: 38px; }
+  .cs-slot-name { font-size: 10.5px; }
+  .cs-slot-stat { display: none; }
+  .cs-sec-title { font-size: 13px; }
+  .cs-stat { min-height: 30px; padding: 4px 2px; }
+  .cs-stat dt { font-size: 12px; }
+  .cs-stat dd { font-size: 13.5px; }
+  .cs-bar { width: 104px; }
+  .cs-skill { padding: 8px 10px 9px 12px; }
+  .cs-skill-name { font-size: 15px; }
+  .cs-skill-desc, .cs-skill-blurb { font-size: 11.5px; }
 }
 
 /* Very small phones (320 px): shrink the header frame so the name stays on one line. */
