@@ -1,464 +1,100 @@
-// Bladebound dungeon: data, static geometry, per-room props, collisions.
-// To add a room: add an entry to ROOMS (and, if needed, a corridor to CORRIDORS).
+// Bladebound dungeon: built from one ASCII tile map (js/levels/level1.js).
+// The tile grid is the truth: what you see is drawn from it, collision comes from it.
+// Tile legend: '#' wall, '.' floor, 'S' start, 'E' exit gate, 'B' beacon, 'D' locked door,
+// 'K' key pickup, '1' '2' '3' enemy groups, 'W' Warden, 'C' chest, 'T' torch, 'P' pillar.
 
 import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
-import { RoomArt } from './rooms-models.js';
+import LEVEL from './levels/level1.js';
 
+export const TILE = 2.0;
 export const WALL_HEIGHT = 3.8;
-export const LOW_WALL_HEIGHT = 1.08;
+// Kept for the optional monster-model prefetch (js/enemies-models.js). One map, no corridors.
+export const ROOMS = [];
+export const CORRIDORS = [];
 
-const FLOOR_A = [0x2b3749, 0x344357, 0x3d5068, 0x1d2533];
-const FLOOR_B = [0x29384a, 0x33465a, 0x3b5a63, 0x1c2734];
-const FLOOR_CRYSTAL = [0x30334f, 0x3c3f60, 0x4d4276, 0x1e2034];
-const FLOOR_FORGE = [0x3a303c, 0x473943, 0x5c4038, 0x221c25];
-const FLOOR_ASH = [0x322c3f, 0x3e354b, 0x4f3657, 0x1f1b2b];
-const FLOOR_CORRIDOR = [0x222c3b, 0x2a3546, 0x334459, 0x18202c];
-const FLOOR_CLOISTER = [0x2f3a45, 0x3c4a57, 0x5a6e6a, 0x1c232b];
-const FLOOR_CRYPT = [0x2f3348, 0x3a4058, 0x5b5478, 0x1b1d2c];
+const FLOOR_PALETTE = [0x2b3749, 0x344357, 0x3d5068, 0x1d2533];
+const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', '1', '2', '3', 'W', 'C', 'T']);
+const SOLID = new Set(['#', 'P']);
 
-export const ROOMS = [
-  {
-    id: 0, name: 'The Ashen Gate', numeral: 'I', x1: -13, x2: 13, z1: -9, z2: 9,
-    spawn: { x: 0, z: 5.2 }, palette: FLOOR_A, seed: 3,
-    torches: [{ x: -11.35, z: -7.35 }, { x: 11.35, z: -7.35 }, { x: 11.35, z: 7.1 }],
-    pillars: [{ x: -7.6, z: -3.4 }, { x: 7.4, z: -5.2, broken: true }],
-    banners: [{ x: 3.6, z: -8.52, color: 0xb52b3d }, { x: 8.6, z: -8.52, color: 0xb52b3d }],
-    crates: [{ x: -5.0, z: 6.3 }, { x: 5.1, z: 6.3 }],
-    barrels: [{ x: 7.0, z: 6.0 }],
-    chest: null,
-    enemies: [
-      { type: 'slime', x: -4.2, z: -3.2 }, { type: 'slime', x: 4.2, z: -1.6 },
-      { type: 'slime', x: 0.4, z: -5.6 },
-    ],
-  },
-  {
-    id: 1, name: 'Hall of Bones', numeral: 'II', x1: 23, x2: 49, z1: -10, z2: 10,
-    spawn: { x: 32, z: 0 }, palette: FLOOR_A, seed: 7,
-    torches: [{ x: 25, z: -8.2 }, { x: 47, z: -8.2 }, { x: 25, z: 8.2 }, { x: 47, z: 8.2 }],
-    pillars: [{ x: 29.5, z: -5.8 }, { x: 42.5, z: -5.8 }, { x: 29.5, z: 5.8 }, { x: 42.5, z: 5.8 }],
-    banners: [{ x: 43.5, z: -9.5, color: 0x9a2739 }, { x: 30.5, z: -9.5, color: 0x9a2739 }],
-    crates: [{ x: 26.8, z: 7.3 }, { x: 28.3, z: 6.8 }, { x: 27.3, z: 5.8 }],
-    barrels: [{ x: 26.4, z: -8.2 }],
-    chest: { id: 1, x: 44.6, z: 8.65, loot: { gold: 16, gear: 'uncommon' } },
-    enemies: [
-      { type: 'skeleton', x: 37.8, z: -3.5 }, { type: 'skeleton', x: 44.2, z: 2.8 },
-      { type: 'skeleton', x: 33, z: 4.5 }, { type: 'slime', x: 45.2, z: -5.2 },
-      { type: 'slime', x: 41.5, z: 7.2 },
-    ],
-  },
-  {
-    id: 2, name: 'The Ossuary', numeral: 'III', x1: 24, x2: 48, z1: -44, z2: -20,
-    spawn: { x: 36, z: -27 }, palette: FLOOR_B, seed: 11,
-    torches: [{ x: 26, z: -42.2 }, { x: 46, z: -42.2 }, { x: 26, z: -22.2 }, { x: 46, z: -22.2 }],
-    pillars: [{ x: 28.5, z: -38.5 }, { x: 28.5, z: -25.5 }, { x: 43.5, z: -38.5 }, { x: 43.5, z: -25.5 }],
-    banners: [{ x: 35.4, z: -43.45, color: 0x5b3b8c }, { x: 40.4, z: -43.45, color: 0x5b3b8c }],
-    crates: [{ x: 27.1, z: -21.6 }, { x: 28.4, z: -21.9 }, { x: 45.4, z: -38.6 }],
-    barrels: [{ x: 45.4, z: -23.2 }],
-    chest: { id: 2, x: 44.2, z: -42.0, loot: { gold: 22, gear: 'rare' } },
-    enemies: [
-      { type: 'skeleton', x: 42, z: -36 }, { type: 'skeleton', x: 40.2, z: -27.2 },
-      { type: 'skeleton', x: 30, z: -40 }, { type: 'bat', x: 32, z: -27.2 },
-      { type: 'bat', x: 40, z: -41 }, { type: 'bat', x: 30.5, z: -29.8 },
-    ],
-  },
-  {
-    id: 3, name: 'Crystal Hollow', numeral: 'IV', x1: -22, x2: 8, z1: -43, z2: -21,
-    spawn: { x: -2, z: -32 }, palette: FLOOR_CRYSTAL, seed: 17,
-    torches: [{ x: -19.5, z: -40.9 }, { x: 3.1, z: -40.9 }, { x: -19.5, z: -23.2 }],
-    pillars: [{ x: -17.2, z: -37.8 }, { x: -17.2, z: -26.2 }, { x: 3.6, z: -38.2, broken: true }],
-    crystals: [
-      { x: -21.0, z: -39.3, scale: 0.9 }, { x: 5.7, z: -41.5, scale: 0.85 },
-      { x: -20.4, z: -34.8, scale: 0.7 }, { x: -19.8, z: -29.8, scale: 0.5 },
-    ],
-    banners: [{ x: -14, z: -42.48, color: 0x3d7a8c }, { x: -8, z: -42.48, color: 0x6a3c99 }, { x: -2, z: -42.48, color: 0x3d7a8c }],
-    crates: [{ x: -6.2, z: -39.8 }, { x: -4.9, z: -39.0 }, { x: 5.5, z: -34.6 }],
-    barrels: [{ x: -19.3, z: -25.4 }],
-    chest: null,
-    enemies: [
-      { type: 'slime', x: -14, z: -36 }, { type: 'slime', x: -3, z: -38.4 },
-      { type: 'skeleton', x: 1, z: -26.5 }, { type: 'bat', x: -12, z: -25.4 },
-      { type: 'bat', x: -3, z: -28.2 }, { type: 'bat', x: -16, z: -31.2 },
-    ],
-  },
-  {
-    id: 4, name: 'The Ember Forge', numeral: 'VII', x1: 22, x2: 50, z1: 18, z2: 38,
-    spawn: { x: 30, z: 28 }, palette: FLOOR_FORGE, seed: 23,
-    torches: [{ x: 24, z: 20.1 }, { x: 24, z: 35.7 }, { x: 48.3, z: 35.7 }, { x: 48.3, z: 29.2 }],
-    pillars: [{ x: 28.5, z: 24.3 }, { x: 28.5, z: 33.6 }, { x: 47, z: 35.2 }],
-    forge: { x: 42.2, z: 29.5 },
-    banners: [{ x: 28.2, z: 18.52, color: 0xa63a25 }, { x: 44.2, z: 18.52, color: 0xa63a25 }],
-    crates: [{ x: 26.3, z: 20.7 }, { x: 27.5, z: 21.3 }, { x: 26.5, z: 22.2 }, { x: 46, z: 32.4 }],
-    barrels: [{ x: 45.2, z: 25.2 }, { x: 46.4, z: 25.6 }],
-    chest: { id: 4, x: 46.5, z: 20.2, loot: { gold: 28, gear: 'rare' } },
-    enemies: [
-      { type: 'skeleton', x: 41, z: 23.4 }, { type: 'skeleton', x: 42, z: 35.2 },
-      { type: 'skeleton', x: 31, z: 35 }, { type: 'slime', x: 37.4, z: 31.8 },
-      { type: 'slime', x: 37, z: 26.8 }, { type: 'bat', x: 30.5, z: 21.2 },
-    ],
-  },
-  {
-    id: 5, name: 'Throne of Ash', numeral: 'VIII', x1: -18, x2: 2, z1: 19, z2: 37,
-    spawn: { x: -8, z: 32 }, palette: FLOOR_ASH, seed: 31,
-    torches: [{ x: -16.2, z: 22.9 }, { x: -16.2, z: 35.2 }, { x: -0.5, z: 35.2 }, { x: -0.5, z: 21.1 }],
-    pillars: [{ x: -15, z: 34.2, broken: true }, { x: -15.4, z: 21.4 }],
-    banners: [{ x: -11.2, z: 19.52, color: 0x5a2a80 }, { x: -1.2, z: 19.52, color: 0x8a6a1e }, { x: -7.8, z: 19.52, color: 0x5a2a80 }],
-    crates: [{ x: -15.8, z: 32.9 }, { x: -15.8, z: 31.5 }],
-    barrels: [{ x: -15.6, z: 27.5 }],
-    chest: null,
-    enemies: [
-      { type: 'boss', x: -8, z: 26.6, name: 'The Hollow King' },
-      { type: 'bat', x: -13.6, z: 31.2 }, { type: 'bat', x: 0.2, z: 33.2 },
-      { type: 'skeleton', x: -14.2, z: 24.6 }, { type: 'skeleton', x: 0.2, z: 23.4 },
-    ],
-  },
-  // ---- Rooms added after the original six. Ids 6 and 7 sit between Crystal Hollow and the throne.
-  {
-    id: 6, name: 'The Pale Cloister', numeral: 'V', x1: -24, x2: -13, z1: -18, z2: -1,
-    spawn: { x: -19.5, z: -15.4 }, palette: FLOOR_CLOISTER, seed: 37,
-    torches: [{ x: -22.6, z: -15.2 }, { x: -14.6, z: -15.2 }, { x: -22.6, z: -3.8 }, { x: -14.6, z: -3.8 }],
-    pillars: [{ x: -21.4, z: -12.2 }, { x: -15.6, z: -9.0 }, { x: -21.4, z: -6.0, broken: true }],
-    banners: [{ x: -23.3, z: -17.48, color: 0xd9962e }, { x: -14.2, z: -17.48, color: 0x3d7a8c }],
-    crates: [{ x: -23.0, z: -17.1 }, { x: -14.1, z: -2.1 }],
-    barrels: [{ x: -23.1, z: -9.2 }, { x: -23.1, z: -10.3 }],
-    chest: null,
-    enemies: [
-      { type: 'brute', x: -17.6, z: -12.6 },
-      { type: 'caster', x: -17.8, z: -4.8 }, { type: 'caster', x: -22.0, z: -7.6 },
-      { type: 'imp', x: -20.0, z: -7.2 }, { type: 'imp', x: -16.4, z: -6.6 },
-      { type: 'imp', x: -21.0, z: -3.4 }, { type: 'imp', x: -15.4, z: -13.0 },
-    ],
-  },
-  {
-    id: 7, name: "The Warden's Crypt", numeral: 'VI', x1: -24, x2: -13, z1: 3, z2: 16,
-    spawn: { x: -18.2, z: 6.2 }, palette: FLOOR_CRYPT, seed: 41,
-    torches: [{ x: -22.7, z: 5.6 }, { x: -22.7, z: 12.2 }, { x: -14.6, z: 13.2 }, { x: -14.6, z: 6.9 }],
-    pillars: [{ x: -21.4, z: 7.5 }, { x: -15.6, z: 11.5 }],
-    banners: [{ x: -22.3, z: 3.52, color: 0x2fa9a0 }, { x: -14.3, z: 3.52, color: 0x9a6a1e }],
-    crates: [{ x: -22.9, z: 15.0 }],
-    barrels: [{ x: -23.1, z: 3.9 }],
-    chest: { id: 5, x: -14.3, z: 4.2, loot: { gold: 34, gear: 'epic' } },
-    enemies: [
-      { type: 'warden', x: -18.5, z: 10.6, name: 'The Bone Warden' },
-      { type: 'caster', x: -21.0, z: 12.4 }, { type: 'caster', x: -14.5, z: 9.6 },
-      { type: 'imp', x: -19.6, z: 5.2 }, { type: 'imp', x: -16.8, z: 13.6 },
-    ],
-  },
-];
-
-export const CORRIDORS = [
-  { id: 'c0', x1: 13, x2: 23, z1: -3, z2: 3 },
-  { id: 'c1', x1: 33, x2: 39, z1: -20, z2: -10 },
-  { id: 'c2', x1: 8, x2: 24, z1: -35, z2: -29 },
-  { id: 'c3', x1: -11, x2: -5, z1: -21, z2: -9 },
-  { id: 'c4', x1: 33, x2: 39, z1: 10, z2: 18 },
-  { id: 'c5', x1: 2, x2: 22, z1: 25, z2: 31 },
-  { id: 'c6', x1: -11, x2: -5, z1: 9, z2: 19 },
-  // New route: Crystal Hollow -> The Pale Cloister -> The Warden's Crypt -> Throne of Ash.
-  { id: 'c7', x1: -22, x2: -17, z1: -21, z2: -18 },
-  { id: 'c8', x1: -20, x2: -16, z1: -1, z2: 3 },
-  { id: 'c9', x1: -18, x2: -13, z1: 16, z2: 19 },
-];
-
-export const ROOM_COUNT = ROOMS.length;
-const WALK_RECTS = [...ROOMS, ...CORRIDORS];
-
+let level = LEVEL;
+let cols = 0;
+let rows = 0;
+let halfW = 0;
+let halfD = 0;
 let scene = null;
 let staticGroup = null;
 let propGroup = null;
-let art = null;
-let activeColliders = [];
+let colliders = [];
 let breakables = [];
 let chestState = null;
-let dynamicFlames = [];
-let flickerLights = [];
-let staticFlames = [];
+let doorState = null;
+let gateState = null;
+let beaconState = null;
+let keyState = null;
+let wardenAlive = true;
+let walked = new Uint8Array(0);
 let openedChests = new Set();
+let flames = [];
+let lights = [];
 let clock = 0;
 let initialized = false;
 
-function near(a, b) { return Math.abs(a - b) < 0.01; }
+// Run state (restored from the save flags on load)
+const flags = { keyHeld: false, doorOpen: false, beaconLit: false, gateOpen: false };
 
-function mergeIntervals(list) {
-  const sorted = list.slice().sort((a, b) => a[0] - b[0]);
+function inBounds(c, r) { return r >= 0 && r < rows && c >= 0 && c < cols; }
+function tileAt(c, r) { return inBounds(c, r) ? level.tiles[r][c] : '#'; }
+function cellOf(x, z) { return { c: Math.floor(x / TILE + cols / 2), r: Math.floor(z / TILE + rows / 2) }; }
+function centerX(c) { return (c - (cols - 1) / 2) * TILE; }
+function centerZ(r) { return (r - (rows - 1) / 2) * TILE; }
+function tileCenter(c, r) { return { x: centerX(c), z: centerZ(r) }; }
+/** World position of a tile (row, col), for tools and tests. */
+export function tileToWorld(c, r) { return tileCenter(c, r); }
+
+function findTile(ch) {
+  for (let r = 0; r < rows; r++) {
+    const c = level.tiles[r].indexOf(ch);
+    if (c >= 0) return { c, r, ...tileCenter(c, r) };
+  }
+  return null;
+}
+
+function findTiles(ch) {
   const out = [];
-  for (const [a, b] of sorted) {
-    const last = out[out.length - 1];
-    if (last && a <= last[1] + 0.01) last[1] = Math.max(last[1], b);
-    else out.push([a, b]);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) if (level.tiles[r][c] === ch) out.push({ c, r, ...tileCenter(c, r) });
   }
   return out;
 }
 
-/** Openings in a room wall. Corridors touching that wall create the gaps. */
-function openingsFor(room, side) {
-  const list = [];
-  for (const c of CORRIDORS) {
-    if (side === 'E' && near(c.x1, room.x2)) {
-      const a = Math.max(c.z1, room.z1), b = Math.min(c.z2, room.z2);
-      if (b - a > 0.1) list.push([a, b]);
-    } else if (side === 'W' && near(c.x2, room.x1)) {
-      const a = Math.max(c.z1, room.z1), b = Math.min(c.z2, room.z2);
-      if (b - a > 0.1) list.push([a, b]);
-    } else if (side === 'N' && near(c.z2, room.z1)) {
-      const a = Math.max(c.x1, room.x1), b = Math.min(c.x2, room.x2);
-      if (b - a > 0.1) list.push([a, b]);
-    } else if (side === 'S' && near(c.z1, room.z2)) {
-      const a = Math.max(c.x1, room.x1), b = Math.min(c.x2, room.x2);
-      if (b - a > 0.1) list.push([a, b]);
-    }
-  }
-  return mergeIntervals(list);
-}
-
-function addWall(group, a, b, fixed, horizontal, low) {
-  const length = b - a;
-  if (length < 0.05) return;
-  const wall = models.makeWallSegment(length, low ? LOW_WALL_HEIGHT : WALL_HEIGHT, low);
-  if (horizontal) wall.position.set((a + b) / 2, 0, fixed);
-  else { wall.position.set(fixed, 0, (a + b) / 2); wall.rotation.y = Math.PI / 2; }
-  group.add(wall);
-}
-
-/** Build all rooms, corridors, walls and floors. Call once after the scene exists. */
-export function initWorld(sceneArg) {
-  if (staticGroup) scene.remove(staticGroup);
-  if (propGroup) scene.remove(propGroup);
-  if (art) art.clearRoom();
-  scene = sceneArg;
-  staticGroup = new THREE.Group();
-  staticGroup.name = 'dungeon-static';
-  scene.add(staticGroup);
-  staticFlames = [];
-  openedChests = new Set();
-  activeColliders = [];
-  breakables = [];
-  dynamicFlames = [];
-  flickerLights = [];
-  chestState = null;
-
-  // A dim flagstone plane under everything. Rooms become a diorama instead of floating in a void.
-  const outer = models.makeFloor(150, 150, [0x0b101c, 0x0e1422, 0x121b2d, 0x080b12], 77);
-  outer.position.set(14, -0.08, -3);
-  staticGroup.add(outer);
-
-  // Rooms and corridors are built per room by loadRoom() from the asset kit (js/rooms-models.js).
-  art = new RoomArt(scene, ROOMS, CORRIDORS);
-  initialized = true;
-}
-
-function makeCollider(x, z, r, kind, extra = {}) {
-  return { type: 'circle', x, z, r, kind, active: true, ...extra };
-}
-
-function applyChestVisuals(state) {
-  if (!state) return;
-  const ud = state.root.userData;
-  const open = state.lidT > 0.05;
-  if (ud.glow) ud.glow.visible = open;
-  if (ud.coins) ud.coins.visible = open;
-  const eased = 1 - Math.pow(1 - state.lidT, 3);
-  if (ud.lid) {
-    const closed = ud.lidClosed || 0;
-    const swing = ud.lidSwing ?? -1.95;
-    ud.lid.rotation.x = closed + swing * eased;
-  }
-}
-
-function updateChestState() {
-  if (!chestState) return;
-  const target = chestState.opened ? 1 : 0;
-  if (chestState.lidT < target) chestState.lidT = Math.min(1, chestState.lidT + 0.055);
-  applyChestVisuals(chestState);
-}
-
-/** Rebuild the props for room n and return its data. */
-/** Turn any saved room value into an existing room index. Unknown ids fall back to ROOMS[0]. */
-export function resolveRoom(n) {
-  const id = Number(n);
-  if (!Number.isFinite(id)) return 0;
-  const i = Math.round(id);
-  return i >= 0 && i < ROOMS.length ? i : 0;
-}
-
-export function loadRoom(n) {
-  if (!initialized) return ROOMS[0];
-  const def = ROOMS[resolveRoom(n)];
-  if (propGroup) scene.remove(propGroup);
-  propGroup = new THREE.Group();
-  propGroup.name = `room-${def.id}-props`;
-  scene.add(propGroup);
-  activeColliders = [];
-  breakables = [];
-  dynamicFlames = [];
-  flickerLights = [];
-  chestState = null;
-  art.showRoom(def);
-
-  for (const p of def.pillars || []) {
-    const broken = !!p.broken;
-    const root = art.prop('pillar', { broken, seed: def.id + p.x });
-    root.position.set(p.x, 0, p.z);
-    root.rotation.y = (p.x * 1.37 + p.z * 0.73) % 1.2;
-    propGroup.add(root);
-    activeColliders.push(makeCollider(p.x, p.z, broken ? 0.82 : 0.74, 'pillar'));
-  }
-
-  for (const t of def.torches || []) {
-    const root = art.prop('torch');
-    root.position.set(t.x, 0, t.z);
-    const light = new THREE.PointLight(0xff8a3c, 16, 9.5, 2);
-    light.position.y = 2.35;
-    root.add(light);
-    propGroup.add(root);
-    activeColliders.push(makeCollider(t.x, t.z, 0.42, 'torch'));
-    const phase = Math.random() * 6.28;
-    if (root.userData.flame) dynamicFlames.push({ flame: root.userData.flame, phase });
-    flickerLights.push({ light, base: 16, phase });
-  }
-
-  for (const c of def.crystals || []) {
-    const idx = (def.crystals || []).indexOf(c);
-    const root = art.prop('crystal', { scale: c.scale || 1, color: c.color ?? 0xb062ff, pick: def.id + idx });
-    root.position.set(c.x, 0, c.z);
-    root.rotation.y = 0.4 + idx * 1.1;
-    propGroup.add(root);
-    activeColliders.push(makeCollider(c.x, c.z, root.userData.colliderRadius || 0.8 * (c.scale || 1), 'crystal'));
-  }
-
-  if (def.forge) {
-    const root = art.prop('forge');
-    root.position.set(def.forge.x, 0, def.forge.z);
-    root.rotation.y = def.forge.rot || 0;
-    const light = new THREE.PointLight(0xff7a2a, 24, 12, 2);
-    light.position.set(0.3, 1.7, 1.15);
-    root.add(light);
-    propGroup.add(root);
-    activeColliders.push(makeCollider(def.forge.x, def.forge.z, 1.85, 'forge'));
-    flickerLights.push({ light, base: 24, phase: 1.9 });
-  }
-
-  const addBreakable = (entry, kind) => {
-    const root = art.prop(kind);
-    root.position.set(entry.x, 0, entry.z);
-    root.rotation.y = ((entry.x * 0.7 + entry.z * 1.3) % 0.6) - 0.3;
-    propGroup.add(root);
-    const radius = kind === 'crate' ? 0.62 : 0.52;
-    const collider = makeCollider(entry.x, entry.z, radius, 'breakable');
-    const record = { kind, root, x: entry.x, z: entry.z, radius, hp: kind === 'crate' ? 2 : 1, alive: true, wobble: 0, collider };
-    collider.breakable = record;
-    activeColliders.push(collider);
-    breakables.push(record);
-  };
-  for (const c of def.crates || []) addBreakable(c, 'crate');
-  for (const b of def.barrels || []) addBreakable(b, 'barrel');
-
-  if (def.chest) {
-    const root = art.prop('chest');
-    root.position.set(def.chest.x, 0, def.chest.z);
-    root.rotation.y = def.chest.rot || 0;
-    propGroup.add(root);
-    activeColliders.push(makeCollider(def.chest.x, def.chest.z, 0.86, 'chest'));
-    chestState = {
-      def: def.chest, root, x: def.chest.x, z: def.chest.z,
-      opened: openedChests.has(def.chest.id), lidT: openedChests.has(def.chest.id) ? 1 : 0,
-    };
-    applyChestVisuals(chestState);
-  }
-
-  return def;
-}
-
-export function getArtInfo() {
-  return art ? art.info() : null;
-}
-
-export function getRoom(n) { return ROOMS[resolveRoom(n)]; }
-export function getActiveColliders() { return activeColliders; }
-export function getBreakables() { return breakables; }
-
-export function syncOpenedChests(ids = []) {
-  openedChests = new Set(ids.map(Number));
-}
-
-export function getOpenedChests() {
-  return [...openedChests];
-}
-
-/** Open the current room's chest when the hero gets close. Returns loot info once. */
-export function checkChest(pos) {
-  if (!chestState || chestState.opened) return null;
-  const dx = pos.x - chestState.x, dz = pos.z - chestState.z;
-  if (dx * dx + dz * dz > 2.25 * 2.25) return null;
-  chestState.opened = true;
-  openedChests.add(chestState.def.id);
-  return { id: chestState.def.id, x: chestState.x, z: chestState.z, loot: chestState.def.loot };
-}
-
-/** One entry per second: only the nearest enemy is needed for auto-aim. */
-export function findNearestBreakable(origin, maxDist) {
-  let best = null;
-  let bestD = maxDist * maxDist;
-  for (const b of breakables) {
-    if (!b.alive) continue;
-    const dx = b.x - origin.x, dz = b.z - origin.z;
-    const d = dx * dx + dz * dz;
-    if (d < bestD) { bestD = d; best = b; }
-  }
-  return best;
-}
-
-/**
- * Run a melee sweep against crates and barrels.
- * Returns [{ kind: 'hit'|'smash', propType: 'crate'|'barrel', x, z }].
- */
-export function damageProps(origin, dirX, dirZ, range, arcCos, heavy = false) {
-  const events = [];
-  for (const b of breakables) {
-    if (!b.alive) continue;
-    const dx = b.x - origin.x, dz = b.z - origin.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist > range + b.radius) continue;
-    if (dist > b.radius + 0.85) {
-      const dot = (dx * dirX + dz * dirZ) / Math.max(0.001, dist);
-      if (dot < arcCos) continue;
-    }
-    b.hp -= heavy ? 2 : 1;
-    b.wobble = 0.24;
-    if (b.hp <= 0) {
-      b.alive = false;
-      b.collider.active = false;
-      b.root.visible = false;
-      events.push({ kind: 'smash', propType: b.kind, x: b.x, z: b.z });
-    } else {
-      events.push({ kind: 'hit', propType: b.kind, x: b.x, z: b.z });
-    }
-  }
-  return events;
-}
-
-export function pointInWalk(x, z) {
-  for (let i = 0; i < WALK_RECTS.length; i++) {
-    const r = WALK_RECTS[i];
-    if (x >= r.x1 - 0.001 && x <= r.x2 + 0.001 && z >= r.z1 - 0.001 && z <= r.z2 + 0.001) return true;
-  }
+function blockedTile(c, r) {
+  const ch = tileAt(c, r);
+  if (SOLID.has(ch)) return true;
+  if (ch === 'D' && !flags.doorOpen) return true;
+  if (ch === 'E' && !flags.gateOpen) return true;
   return false;
 }
 
-/** True when a circle of radius r at (x,z) fits in the walkable union. */
+function pointInWalk(x, z) {
+  const { c, r } = cellOf(x, z);
+  return inBounds(c, r) && !blockedTile(c, r);
+}
+
+/** True when a circle of radius r at (x,z) sits on open floor tiles. */
 export function isWalkable(x, z, r = 0.5) {
   if (!pointInWalk(x, z)) return false;
-  const d = r * 0.95;
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
+  const d = r * 0.98;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
     if (!pointInWalk(x + Math.cos(a) * d, z + Math.sin(a) * d)) return false;
   }
   return true;
 }
 
-function blockedByCollider(x, z, r, colliders) {
-  for (let i = 0; i < colliders.length; i++) {
-    const c = colliders[i];
+function blockedByCollider(x, z, r, list) {
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
     if (c.active === false) continue;
     const dx = x - c.x, dz = z - c.z;
     const rr = r + c.r;
@@ -467,69 +103,548 @@ function blockedByCollider(x, z, r, colliders) {
   return false;
 }
 
-export function canStand(x, z, r, colliders = activeColliders) {
-  return isWalkable(x, z, r) && !blockedByCollider(x, z, r, colliders);
+export function canStand(x, z, r, list = colliders) {
+  return isWalkable(x, z, r) && !blockedByCollider(x, z, r, list);
 }
 
-/** Slide a hero circle through the dungeon. Returns true when it moved. */
-export function moveCircle(pos, dx, dz, radius, colliders = activeColliders) {
+/** Slide a hero circle through the tile map. Returns true when it moved. */
+export function moveCircle(pos, dx, dz, radius, list = colliders) {
   const ox = pos.x, oz = pos.z;
   if (dx === 0 && dz === 0) return false;
   const nx = ox + dx, nz = oz + dz;
-  if (canStand(nx, nz, radius, colliders)) { pos.x = nx; pos.z = nz; return true; }
-  if (Math.abs(dx) > 0.0001 && canStand(nx, oz, radius, colliders)) { pos.x = nx; return true; }
-  if (Math.abs(dz) > 0.0001 && canStand(ox, nz, radius, colliders)) { pos.z = nz; return true; }
+  if (canStand(nx, nz, radius, list)) { pos.x = nx; pos.z = nz; return true; }
+  if (Math.abs(dx) > 0.0001 && canStand(nx, oz, radius, list)) { pos.x = nx; return true; }
+  if (Math.abs(dz) > 0.0001 && canStand(ox, nz, radius, list)) { pos.z = nz; return true; }
   return false;
 }
 
-/** Move an enemy, clamped to its own room rectangle. */
-export function moveInRoom(pos, dx, dz, radius, room, colliders = activeColliders) {
-  const limit = radius + 0.08;
-  const canGo = (x, z) => (
-    x >= room.x1 + limit && x <= room.x2 - limit &&
-    z >= room.z1 + limit && z <= room.z2 - limit &&
-    !blockedByCollider(x, z, radius, colliders)
-  );
-  const ox = pos.x, oz = pos.z;
-  const nx = ox + dx, nz = oz + dz;
-  if (canGo(nx, nz)) { pos.x = nx; pos.z = nz; return true; }
-  if (Math.abs(dx) > 0.0001 && canGo(nx, oz)) { pos.x = nx; return true; }
-  if (Math.abs(dz) > 0.0001 && canGo(ox, nz)) { pos.z = nz; return true; }
-  return false;
+/** Enemy move: same tile collision. The `room` argument is kept for older callers. */
+export function moveInRoom(pos, dx, dz, radius, room, list = colliders) {
+  return moveCircle(pos, dx, dz, radius, list);
 }
 
-export function roomAt(x, z) {
-  for (const r of ROOMS) {
-    if (x >= r.x1 && x <= r.x2 && z >= r.z1 && z <= r.z2) return r.id;
-  }
-  return -1;
+function makeCollider(x, z, r, kind, extra = {}) {
+  return { type: 'circle', x, z, r, kind, active: true, ...extra };
 }
 
-/** Animate flames, torches, chest lids and crate wobble. */
-export function update(dt) {
-  clock += dt;
-  for (const f of staticFlames) {
-    const s = Math.sin(clock * 9 + f.phase);
-    f.flame.scale.set(1 + s * 0.06, 1 + s * 0.14, 1 + s * 0.06);
-    f.flame.rotation.y = clock * 0.7 + f.phase;
+// ---------------------------------------------------------------- static build
+function buildFloor(group) {
+  const width = cols * TILE;
+  const depth = rows * TILE;
+  const floor = models.makeFloor(width, depth, FLOOR_PALETTE, 3);
+  floor.position.set(0, 0, 0);
+  group.add(floor);
+  const outer = models.makeFloor(width + 40, depth + 40, [0x0b101c, 0x0e1422, 0x121b2d, 0x080b12], 77);
+  outer.position.set(0, -0.09, 0);
+  group.add(outer);
+}
+
+/** Merge wall tiles into a small number of boxes (greedy rectangles). */
+function buildWalls(group) {
+  const used = new Uint8Array(cols * rows);
+  const isWall = (c, r) => tileAt(c, r) === '#';
+  const stone = new THREE.MeshLambertMaterial({ color: 0x3a4458 });
+  const cap = new THREE.MeshLambertMaterial({ color: 0x56657f });
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const rects = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!isWall(c, r) || used[r * cols + c]) continue;
+      let w = 0;
+      while (c + w < cols && isWall(c + w, r) && !used[r * cols + c + w]) w++;
+      let h = 1;
+      outer: while (r + h < rows) {
+        for (let i = 0; i < w; i++) if (!isWall(c + i, r + h) || used[(r + h) * cols + c + i]) break outer;
+        h++;
+      }
+      for (let rr = 0; rr < h; rr++) for (let i = 0; i < w; i++) used[(r + rr) * cols + c + i] = 1;
+      rects.push({ c, r, w, h });
+    }
   }
-  for (const f of dynamicFlames) {
-    const s = Math.sin(clock * 9 + f.phase) + Math.sin(clock * 17.3 + f.phase * 2.1) * 0.45;
-    f.flame.scale.set(1 + s * 0.06, 1 + s * 0.13, 1 + s * 0.06);
-    f.flame.rotation.y = clock * 0.8 + f.phase;
+  const bodyH = WALL_HEIGHT - 0.24;
+  for (const q of rects) {
+    const sx = q.w * TILE, sz = q.h * TILE;
+    const x = centerX(q.c) - TILE / 2 + sx / 2;
+    const z = centerZ(q.r) - TILE / 2 + sz / 2;
+    const body = new THREE.Mesh(box, stone);
+    body.scale.set(sx, bodyH, sz);
+    body.position.set(x, bodyH / 2, z);
+    body.castShadow = false;
+    body.receiveShadow = true;
+    group.add(body);
+    const top = new THREE.Mesh(box, cap);
+    top.scale.set(sx + 0.08, 0.24, sz + 0.08);
+    top.position.set(x, WALL_HEIGHT - 0.12, z);
+    top.receiveShadow = true;
+    group.add(top);
   }
-  for (const l of flickerLights) {
-    l.light.intensity = l.base * (0.87 + 0.1 * Math.sin(clock * 11 + l.phase) + 0.05 * Math.sin(clock * 22 + l.phase * 1.7));
+}
+
+function addTorch(group, t) {
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let off = null;
+  for (const [dc, dr] of dirs) {
+    if (tileAt(t.c + dc, t.r + dr) === '#') { off = { x: -dc * 0.52, z: -dr * 0.52 }; break; }
   }
-  updateChestState();
-  for (const b of breakables) {
-    if (b.wobble > 0.001) {
-      b.wobble = Math.max(0, b.wobble - dt * 1.25);
-      b.root.rotation.z = Math.sin(clock * 42) * b.wobble * 0.45;
-      b.root.rotation.x = Math.cos(clock * 38) * b.wobble * 0.3;
-    } else if (b.root.rotation.z !== 0) {
-      b.root.rotation.z = 0;
-      b.root.rotation.x = 0;
+  if (!off) off = { x: 0, z: -0.5 };
+  const root = models.makeTorch();
+  root.position.set(t.x + off.x, 0, t.z + off.z);
+  root.rotation.y = Math.atan2(off.x, off.z);
+  const light = new THREE.PointLight(0xff8a3c, 15, 9.5, 2);
+  light.position.y = 2.35;
+  root.add(light);
+  group.add(root);
+  const phase = (t.c * 1.7 + t.r * 0.9) % 6.28;
+  if (root.userData.flame) flames.push({ flame: root.userData.flame, phase, base: 1 });
+  lights.push({ light, base: 15, phase });
+}
+
+function addPillar(group, p) {
+  const root = models.makePillar(false);
+  root.position.set(p.x, 0, p.z);
+  root.rotation.y = (p.c * 0.7 + p.r * 0.3) % 0.8;
+  group.add(root);
+}
+
+function buildDoor(group) {
+  const def = findTile('D');
+  if (!def) return;
+  const g = new THREE.Group();
+  g.position.set(def.x, 0, def.z);
+  const frame = models.makeDoorFrame(TILE * 1.0, 3.3);
+  frame.position.z = 0;
+  g.add(frame);
+  const slab = new THREE.Group();
+  const metal = new THREE.MeshLambertMaterial({ color: 0x3c3a44 });
+  const gold = new THREE.MeshLambertMaterial({ color: 0xc8963e, emissive: 0x2a1a05, emissiveIntensity: 0.5 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.62, 3.2, 0.34), metal);
+  body.position.y = 1.6;
+  slab.add(body);
+  for (const y of [0.6, 1.6, 2.6]) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.14, 0.4), gold);
+    band.position.y = y;
+    slab.add(band);
+  }
+  const lock = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), gold);
+  lock.position.set(0, 1.6, 0.24);
+  slab.add(lock);
+  g.add(slab);
+  group.add(g);
+  doorState = { root: g, slab, def, openT: flags.doorOpen ? 1 : 0 };
+}
+
+function buildGate(group) {
+  const def = findTile('E');
+  if (!def) return;
+  const g = new THREE.Group();
+  g.position.set(def.x, 0, def.z);
+  const stone = new THREE.MeshLambertMaterial({ color: models.COLORS.stoneLight });
+  const dark = new THREE.MeshLambertMaterial({ color: models.COLORS.stoneDark });
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.0, 0.8), stone);
+    post.position.set(side * 0.86, 1.5, 0);
+    g.add(post);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.3, 0.96), dark);
+    foot.position.set(side * 0.86, 0.15, 0);
+    g.add(foot);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.5, 0.92), dark);
+  lintel.position.set(0, 3.25, 0);
+  g.add(lintel);
+  const portalMat = new THREE.MeshBasicMaterial({
+    color: 0x7fd8ff, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false,
+  });
+  const portal = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.7), portalMat);
+  portal.position.set(0, 1.5, 0);
+  portal.rotation.y = Math.PI / 2;
+  g.add(portal);
+  const light = new THREE.PointLight(0x7fd8ff, 0, 9, 2);
+  light.position.set(0, 2.0, 0);
+  g.add(light);
+  group.add(g);
+  gateState = { root: g, portal, portalMat, light, def, openT: flags.gateOpen ? 1 : 0 };
+}
+
+function buildBeacon(group) {
+  const def = findTile('B');
+  if (!def) return;
+  const g = new THREE.Group();
+  g.position.set(def.x, 0, def.z);
+  const stone = new THREE.MeshLambertMaterial({ color: models.COLORS.stoneLight });
+  const dark = new THREE.MeshLambertMaterial({ color: models.COLORS.stoneDark });
+  const iron = new THREE.MeshLambertMaterial({ color: models.COLORS.iron });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 1.0, 0.32, 8), dark);
+  base.position.y = 0.16;
+  g.add(base);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.68, 0.95, 8), stone);
+  stem.position.y = 0.79;
+  g.add(stem);
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.56, 0.42, 8), iron);
+  bowl.position.y = 1.46;
+  g.add(bowl);
+  for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+    const prong = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.55, 0.1), iron);
+    prong.position.set(Math.cos(a) * 0.62, 1.86, Math.sin(a) * 0.62);
+    g.add(prong);
+  }
+  const flame = new THREE.Group();
+  flame.position.y = 1.62;
+  const f1 = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.5, 6), new THREE.MeshLambertMaterial({ color: 0xff7a22, emissive: 0xff5a12, emissiveIntensity: 1.1, flatShading: true }));
+  f1.position.y = 0.65;
+  flame.add(f1);
+  const f2 = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.0, 5), new THREE.MeshLambertMaterial({ color: 0xffd35a, emissive: 0xffb52e, emissiveIntensity: 1.2 }));
+  f2.position.y = 0.55;
+  flame.add(f2);
+  flame.visible = false;
+  g.add(flame);
+  const light = new THREE.PointLight(0xff8a3c, 3, 7, 2);
+  light.position.set(0, 2.3, 0);
+  g.add(light);
+  group.add(g);
+  colliders.push(makeCollider(def.x, def.z, 0.92, 'beacon'));
+  beaconState = { root: g, flame, light, def, lit: flags.beaconLit };
+  flames.push({ flame, phase: 0.4, base: 1.25, hidden: true });
+}
+
+function buildKey(group) {
+  const def = findTile('K');
+  if (!def) return;
+  const g = new THREE.Group();
+  g.position.set(def.x, 1.05, def.z);
+  const gold = new THREE.MeshLambertMaterial({ color: 0xffd35a, emissive: 0x7a4a08, emissiveIntensity: 0.7 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.075, 6, 12), gold);
+  ring.position.y = 0.32;
+  g.add(ring);
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 0.12), gold);
+  shaft.position.y = -0.18;
+  g.add(shaft);
+  for (const y of [-0.3, -0.46]) {
+    const bit = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.1, 0.1), gold);
+    bit.position.set(0.14, y, 0);
+    g.add(bit);
+  }
+  const light = new THREE.PointLight(0xffd35a, 6, 5.5, 2);
+  light.position.y = 0.2;
+  g.add(light);
+  g.rotation.y = 0.5;
+  group.add(g);
+  keyState = { root: g, light, def, phase: 0 };
+}
+
+function buildChest(group) {
+  const def = findTile('C');
+  if (!def) return;
+  const root = models.makeChest();
+  root.position.set(def.x, 0, def.z);
+  root.rotation.y = -Math.PI / 2;
+  group.add(root);
+  colliders.push(makeCollider(def.x, def.z, 0.86, 'chest'));
+  const loot = (level.chest && level.chest.loot) || { gold: 15, gear: 'uncommon' };
+  const opened = openedChests.has((level.chest && level.chest.id) || 1);
+  chestState = { def: { id: (level.chest && level.chest.id) || 1, x: def.x, z: def.z, loot: { gold: loot.gold, gear: loot.gear } }, root, x: def.x, z: def.z, opened, lidT: opened ? 1 : 0 };
+  applyChestVisuals();
+}
+
+function applyChestVisuals() {
+  if (!chestState) return;
+  const ud = chestState.root.userData;
+  const open = chestState.lidT > 0.05;
+  if (ud.glow) ud.glow.visible = open;
+  if (ud.coins) ud.coins.visible = open;
+  const eased = 1 - Math.pow(1 - chestState.lidT, 3);
+  if (ud.lid) ud.lid.rotation.x = (ud.lidSwing ?? -1.95) * eased;
+}
+
+function rebuildProps() {
+  if (propGroup) scene.remove(propGroup);
+  propGroup = new THREE.Group();
+  propGroup.name = 'level-props';
+  scene.add(propGroup);
+  colliders = [];
+  breakables = [];
+  chestState = null;
+  doorState = null;
+  gateState = null;
+  beaconState = null;
+  keyState = null;
+  flames = [];
+  lights = [];
+  for (const t of findTiles('T')) addTorch(propGroup, t);
+  for (const p of findTiles('P')) addPillar(propGroup, p);
+  buildDoor(propGroup);
+  buildGate(propGroup);
+  buildBeacon(propGroup);
+  buildKey(propGroup);
+  buildChest(propGroup);
+  syncVisuals();
+  if (doorState) doorState.openT = flags.doorOpen ? 1 : 0;
+  if (gateState) gateState.openT = flags.gateOpen ? 1 : 0;
+  applyDoorVisual();
+  applyGateVisual();
+  applyBeaconVisual();
+  if (keyState) keyState.root.visible = !flags.keyHeld;
+}
+
+function syncVisuals() {
+  if (keyState) keyState.root.visible = !flags.keyHeld;
+}
+
+/** Show the level again with these run flags (key held, beacon lit, opened chests). */
+export function resetLevel(saveFlags = {}) {
+  if (!initialized) return;
+  flags.keyHeld = !!saveFlags.keyHeld;
+  flags.doorOpen = !!saveFlags.keyHeld;
+  flags.beaconLit = !!saveFlags.beaconLit;
+  flags.gateOpen = !!flags.beaconLit;
+  wardenAlive = saveFlags.wardenDefeated !== true;
+  openedChests = new Set((saveFlags.openedChests || []).map(Number));
+  walked = new Uint8Array(cols * rows);
+  rebuildProps();
+  if (chestState) { chestState.lidT = chestState.opened ? 1 : 0; applyChestVisuals(); }
+}
+
+// ---------------------------------------------------------------- build
+export function initWorld(sceneArg, levelArg) {
+  if (!sceneArg) return;
+  scene = sceneArg;
+  level = levelArg || LEVEL;
+  cols = level.tiles[0].length;
+  rows = level.tiles.length;
+  halfW = cols * TILE / 2;
+  halfD = rows * TILE / 2;
+  if (staticGroup) scene.remove(staticGroup);
+  staticGroup = new THREE.Group();
+  staticGroup.name = 'dungeon-static';
+  scene.add(staticGroup);
+  buildFloor(staticGroup);
+  buildWalls(staticGroup);
+  walked = new Uint8Array(cols * rows);
+  initialized = true;
+  rebuildProps();
+}
+
+// ---------------------------------------------------------------- props + objectives
+export function getLevel() { return level; }
+export function getActiveColliders() { return colliders; }
+export function getBreakables() { return breakables; }
+export function getOpenedChests() { return [...openedChests]; }
+export function syncOpenedChests(ids = []) { openedChests = new Set(ids.map(Number)); }
+
+export function getInfo() {
+  const start = findTile('S') || { x: 0, z: 0 };
+  const exit = findTile('E');
+  const key = findTile('K');
+  const beacon = findTile('B');
+  const door = findTile('D');
+  const chest = findTile('C');
+  const warden = findTile('W');
+  return {
+    start: { x: start.x, z: start.z },
+    exit, key, beacon, door, chest, warden,
+    dims: { cols, rows, tile: TILE },
+  };
+}
+
+export function isDoorOpen() { return flags.doorOpen; }
+export function isGateOpen() { return flags.gateOpen; }
+export function isBeaconLit() { return flags.beaconLit; }
+export function isKeyHeld() { return flags.keyHeld; }
+export function setWardenAlive(alive) { wardenAlive = !!alive; }
+
+export function openDoor() {
+  if (flags.doorOpen) return;
+  flags.doorOpen = true;
+}
+
+/** Returns true once when the hero walks onto the key. */
+export function checkKey(pos) {
+  if (flags.keyHeld || !keyState) return false;
+  const dx = pos.x - keyState.def.x, dz = pos.z - keyState.def.z;
+  if (dx * dx + dz * dz > 1.45 * 1.45) return false;
+  flags.keyHeld = true;
+  keyState.root.visible = false;
+  return true;
+}
+
+/** True when the hero is close to the closed north door. */
+export function checkDoorBump(pos) {
+  if (flags.doorOpen) return false;
+  const def = findTile('D');
+  if (!def) return false;
+  const dx = pos.x - def.x, dz = pos.z - def.z;
+  return dx * dx + dz * dz < 2.05 * 2.05;
+}
+
+/** Light the beacon when the hero touches it and the Warden is dead. */
+export function checkBeacon(pos) {
+  if (flags.beaconLit) return false;
+  if (wardenAlive) return false;
+  const def = findTile('B');
+  if (!def) return false;
+  const dx = pos.x - def.x, dz = pos.z - def.z;
+  if (dx * dx + dz * dz > 2.3 * 2.3) return false;
+  flags.beaconLit = true;
+  flags.gateOpen = true;
+  applyBeaconVisual();
+  return true;
+}
+
+export function checkExit(pos) {
+  if (!flags.gateOpen) return false;
+  const def = findTile('E');
+  if (!def) return false;
+  const dx = pos.x - def.x, dz = pos.z - def.z;
+  return dx * dx + dz * dz < 1.2 * 1.2;
+}
+
+/** Open the chest when the hero gets close. Returns loot info once. */
+export function checkChest(pos) {
+  if (!chestState || chestState.opened) return null;
+  const dx = pos.x - chestState.x, dz = pos.z - chestState.z;
+  if (dx * dx + dz * dz > 2.1 * 2.1) return null;
+  chestState.opened = true;
+  openedChests.add(chestState.def.id);
+  return { id: chestState.def.id, x: chestState.x, z: chestState.z, loot: chestState.def.loot };
+}
+
+export function findNearestBreakable() { return null; }
+export function damageProps() { return []; }
+
+/** Enemies for this map: nearby spawn groups plus the Warden. */
+export function getSpawns() {
+  const list = [];
+  const groups = level.groups || {};
+  for (const key of Object.keys(groups)) {
+    const g = groups[key];
+    for (const m of findTiles(key)) {
+      for (let i = 0; i < (g.count || 1); i++) {
+        const a = -Math.PI / 2 + i * 2.399;
+        const dist = (g.radius || 1.5) * (0.45 + 0.55 * ((i + 1) / Math.max(1, g.count)));
+        let x = m.x + Math.cos(a) * dist, z = m.z + Math.sin(a) * dist;
+        if (!isWalkable(x, z, 0.62)) {
+          const t = cellOf(x, z);
+          if (inBounds(t.c, t.r) && !blockedTile(t.c, t.r)) { const p = tileCenter(t.c, t.r); x = p.x; z = p.z; }
+          else { x = m.x; z = m.z; }
+        }
+        list.push({ type: g.kind, x, z, group: key });
+      }
+    }
+  }
+  const w = findTile('W');
+  if (w && level.warden) {
+    list.push({ type: level.warden.kind || 'warden', x: w.x, z: w.z, name: level.warden.name, warden: true });
+  }
+  return list;
+}
+
+export function getSpawnBounds() {
+  return { x1: -halfW, x2: halfW, z1: -halfD, z2: halfD };
+}
+
+// ---------------------------------------------------------------- minimap support
+export function markWalked(x, z) {
+  if (!walked.length) return;
+  const { c, r } = cellOf(x, z);
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const nc = c + dc, nr = r + dr;
+      if (!inBounds(nc, nr)) continue;
+      const ch = tileAt(nc, nr);
+      if (WALKABLE.has(ch) && ch !== 'D' && ch !== 'E') walked[nr * cols + nc] = 1;
     }
   }
 }
+
+export function getMap() {
+  const info = getInfo();
+  const p = lastPlayer || info.start;
+  return {
+    cols, rows, tiles: level.tiles, walked,
+    exit: info.exit, key: info.key ? { c: info.key.c, r: info.key.r, active: !flags.keyHeld } : null,
+    beacon: info.beacon ? { c: info.beacon.c, r: info.beacon.r, lit: flags.beaconLit } : null,
+    door: info.door ? { c: info.door.c, r: info.door.r, open: flags.doorOpen } : null,
+    warden: info.warden ? { c: info.warden.c, r: info.warden.r, alive: wardenAlive } : null,
+    chest: info.chest ? { c: info.chest.c, r: info.chest.r } : null,
+    player: { c: cellOf(p.x, p.z).c, r: cellOf(p.x, p.z).r },
+  };
+}
+
+let lastPlayer = null;
+/** Keep the player's tile for the minimap (called every frame). */
+export function notePlayer(x, z) {
+  lastPlayer = { x, z };
+  markWalked(x, z);
+}
+
+// ---------------------------------------------------------------- animation
+function applyDoorVisual() {
+  if (!doorState) return;
+  const eased = doorState.openT * doorState.openT * (3 - 2 * doorState.openT);
+  doorState.slab.position.y = -3.25 * eased;
+  doorState.root.visible = true;
+}
+
+function applyGateVisual() {
+  if (!gateState) return;
+  const t = gateState.openT * gateState.openT * (3 - 2 * gateState.openT);
+  gateState.portalMat.opacity = 0.1 + 0.72 * t;
+  gateState.light.intensity = 16 * t;
+}
+
+function applyBeaconVisual() {
+  if (!beaconState) return;
+  const lit = flags.beaconLit;
+  beaconState.lit = lit;
+  beaconState.flame.visible = lit;
+  beaconState.light.intensity = lit ? 26 : 3;
+  beaconState.light.distance = lit ? 15 : 7;
+  const f = flames.find((x) => x.flame === beaconState.flame);
+  if (f) f.hidden = !lit;
+}
+
+export function update(dt) {
+  clock += dt;
+  for (const f of flames) {
+    if (f.hidden) continue;
+    const s = Math.sin(clock * 9 + f.phase) + Math.sin(clock * 17.3 + f.phase * 2.1) * 0.4;
+    f.flame.scale.set((1 + s * 0.05) * (f.base || 1), (1 + s * 0.12) * (f.base || 1), (1 + s * 0.05) * (f.base || 1));
+    f.flame.rotation.y = clock * 0.8 + f.phase;
+  }
+  for (const l of lights) {
+    l.light.intensity = l.base * (0.87 + 0.1 * Math.sin(clock * 11 + l.phase) + 0.05 * Math.sin(clock * 22 + l.phase * 1.7));
+  }
+  if (beaconState) {
+    const target = beaconState.lit ? 1 : 0;
+    beaconState.litT = beaconState.litT === undefined ? target : beaconState.litT + (target - beaconState.litT) * Math.min(1, dt * 4);
+    beaconState.lit = flags.beaconLit;
+    beaconState.flame.visible = flags.beaconLit;
+    const base = 3 + 23 * beaconState.litT;
+    beaconState.light.intensity = base * (0.92 + 0.08 * Math.sin(clock * 10));
+    beaconState.light.distance = 7 + 8 * beaconState.litT;
+  }
+  if (doorState) {
+    const target = flags.doorOpen ? 1 : 0;
+    if (doorState.openT !== target) {
+      doorState.openT = target > doorState.openT ? Math.min(1, doorState.openT + dt * 1.8) : Math.max(0, doorState.openT - dt * 1.8);
+      applyDoorVisual();
+    }
+  }
+  if (gateState) {
+    const target = flags.gateOpen ? 1 : 0;
+    if (gateState.openT !== target) {
+      gateState.openT = target > gateState.openT ? Math.min(1, gateState.openT + dt * 1.6) : Math.max(0, gateState.openT - dt * 1.6);
+      applyGateVisual();
+    }
+  }
+  if (keyState && keyState.root.visible) {
+    keyState.phase += dt;
+    keyState.root.position.y = 1.05 + Math.sin(keyState.phase * 2.4) * 0.14;
+    keyState.root.rotation.y += dt * 1.5;
+  }
+  if (chestState && chestState.lidT < (chestState.opened ? 1 : 0)) {
+    chestState.lidT = Math.min(1, chestState.lidT + dt * 3.2);
+    applyChestVisuals();
+  }
+}
+
+export { LEVEL };
