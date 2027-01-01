@@ -1,7 +1,8 @@
 // Bladebound dungeon: built from one ASCII tile map (js/levels/level1.js).
 // The tile grid is the truth: what you see is drawn from it, collision comes from it.
 // Tile legend: '#' wall, '.' floor, 'S' start, 'E' exit gate, 'B' beacon, 'D' locked door,
-// 'K' key pickup, '1' '2' '3' enemy groups, 'W' Warden, 'C' chest, 'T' torch, 'P' pillar.
+// 'K' key pickup, '1'..'7' enemy groups, 'W' Warden, 'C' chest, 'T' torch, 'P' pillar,
+// '~' chasm (not walkable, drawn as dark water above the floor).
 
 import * as THREE from './vendor/three.module.js';
 import * as models from './models.js';
@@ -14,7 +15,7 @@ export const ROOMS = [];
 export const CORRIDORS = [];
 
 const FLOOR_PALETTE = [0x2b3749, 0x344357, 0x3d5068, 0x1d2533];
-const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', '1', '2', '3', 'W', 'C', 'T']);
+const WALKABLE = new Set(['.', 'S', 'E', 'B', 'D', 'K', 'C', 'T', 'W', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 const SOLID = new Set(['#', 'P']);
 
 let level = LEVEL;
@@ -27,7 +28,7 @@ let staticGroup = null;
 let propGroup = null;
 let colliders = [];
 let breakables = [];
-let chestState = null;
+let chestStates = [];
 let doorState = null;
 let gateState = null;
 let beaconState = null;
@@ -145,6 +146,47 @@ function buildFloor(group) {
   const outer = models.makeFloor(width + 40, depth + 40, [0x0b101c, 0x0e1422, 0x121b2d, 0x080b12], 77);
   outer.position.set(0, -0.09, 0);
   group.add(outer);
+  buildChasms(group);
+}
+
+/** Merge '~' tiles into rectangles and draw them as still dark water (few draw calls). */
+function buildChasms(group) {
+  const used = new Uint8Array(cols * rows);
+  const isChasm = (c, r) => tileAt(c, r) === '~';
+  const rects = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!isChasm(c, r) || used[r * cols + c]) continue;
+      let w = 0;
+      while (c + w < cols && isChasm(c + w, r) && !used[r * cols + c + w]) w++;
+      let h = 1;
+      outer: while (r + h < rows) {
+        for (let i = 0; i < w; i++) if (!isChasm(c + i, r + h) || used[(r + h) * cols + c + i]) break outer;
+        h++;
+      }
+      for (let rr = 0; rr < h; rr++) for (let i = 0; i < w; i++) used[(r + rr) * cols + c + i] = 1;
+      rects.push({ c, r, w, h });
+    }
+  }
+  if (!rects.length) return;
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const lip = new THREE.MeshLambertMaterial({ color: 0x05080f });
+  const water = new THREE.MeshLambertMaterial({ color: 0x0a1526, emissive: 0x060d1a, emissiveIntensity: 0.6 });
+  for (const q of rects) {
+    const sx = q.w * TILE, sz = q.h * TILE;
+    const x = centerX(q.c) - TILE / 2 + sx / 2;
+    const z = centerZ(q.r) - TILE / 2 + sz / 2;
+    const dip = new THREE.Mesh(plane, lip);
+    dip.rotation.x = -Math.PI / 2;
+    dip.scale.set(sx + 0.06, sz + 0.06, 1);
+    dip.position.set(x, -0.02, z);
+    group.add(dip);
+    const sheen = new THREE.Mesh(plane, water);
+    sheen.rotation.x = -Math.PI / 2;
+    sheen.scale.set(sx - 0.5, sz - 0.5, 1);
+    sheen.position.set(x, 0.09, z);
+    group.add(sheen);
+  }
 }
 
 /** Merge wall tiles into a small number of boxes (greedy rectangles). */
@@ -281,19 +323,29 @@ function buildBeacon(group) {
   const stone = new THREE.MeshLambertMaterial({ color: models.COLORS.stoneLight });
   const dark = new THREE.MeshLambertMaterial({ color: models.COLORS.stoneDark });
   const iron = new THREE.MeshLambertMaterial({ color: models.COLORS.iron });
+  // Two-step stone dais under the beacon.
+  const step = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.2, 3.7), dark);
+  step.position.y = 0.1;
+  g.add(step);
+  const dais = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.24, 2.8), stone);
+  dais.position.y = 0.32;
+  g.add(dais);
+  const b = new THREE.Group();
+  b.position.y = 0.44;
+  g.add(b);
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 1.0, 0.32, 8), dark);
   base.position.y = 0.16;
-  g.add(base);
+  b.add(base);
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.68, 0.95, 8), stone);
   stem.position.y = 0.79;
-  g.add(stem);
+  b.add(stem);
   const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.56, 0.42, 8), iron);
   bowl.position.y = 1.46;
-  g.add(bowl);
+  b.add(bowl);
   for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
     const prong = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.55, 0.1), iron);
     prong.position.set(Math.cos(a) * 0.62, 1.86, Math.sin(a) * 0.62);
-    g.add(prong);
+    b.add(prong);
   }
   const flame = new THREE.Group();
   flame.position.y = 1.62;
@@ -304,12 +356,12 @@ function buildBeacon(group) {
   f2.position.y = 0.55;
   flame.add(f2);
   flame.visible = false;
-  g.add(flame);
+  b.add(flame);
   const light = new THREE.PointLight(0xff8a3c, 3, 7, 2);
   light.position.set(0, 2.3, 0);
-  g.add(light);
+  b.add(light);
   group.add(g);
-  colliders.push(makeCollider(def.x, def.z, 0.92, 'beacon'));
+  colliders.push(makeCollider(def.x, def.z, 2.05, 'beacon'));
   beaconState = { root: g, flame, light, def, lit: flags.beaconLit };
   flames.push({ flame, phase: 0.4, base: 1.25, hidden: true });
 }
@@ -339,27 +391,37 @@ function buildKey(group) {
   keyState = { root: g, light, def, phase: 0 };
 }
 
-function buildChest(group) {
-  const def = findTile('C');
-  if (!def) return;
-  const root = models.makeChest();
-  root.position.set(def.x, 0, def.z);
-  root.rotation.y = -Math.PI / 2;
-  group.add(root);
-  colliders.push(makeCollider(def.x, def.z, 0.86, 'chest'));
-  const loot = (level.chest && level.chest.loot) || { gold: 15, gear: 'uncommon' };
-  const opened = openedChests.has((level.chest && level.chest.id) || 1);
-  chestState = { def: { id: (level.chest && level.chest.id) || 1, x: def.x, z: def.z, loot: { gold: loot.gold, gear: loot.gear } }, root, x: def.x, z: def.z, opened, lidT: opened ? 1 : 0 };
-  applyChestVisuals();
+function chestDefs() {
+  if (Array.isArray(level.chests) && level.chests.length) return level.chests;
+  return [level.chest || { id: 1, loot: { gold: 15, gear: 'uncommon' } }];
 }
 
-function applyChestVisuals() {
-  if (!chestState) return;
-  const ud = chestState.root.userData;
-  const open = chestState.lidT > 0.05;
+function buildChests(group) {
+  const tiles = findTiles('C');
+  const defs = chestDefs();
+  tiles.forEach((t, i) => {
+    const d = defs[i] || { id: i + 1, loot: defs[defs.length - 1].loot || { gold: 15, gear: 'uncommon' } };
+    const id = d.id ?? i + 1;
+    const loot = d.loot || { gold: 15, gear: 'uncommon' };
+    const root = models.makeChest();
+    root.position.set(t.x, 0, t.z);
+    root.rotation.y = -Math.PI / 2;
+    group.add(root);
+    colliders.push(makeCollider(t.x, t.z, 0.86, 'chest'));
+    const opened = openedChests.has(Number(id));
+    const state = { def: { id, x: t.x, z: t.z, loot: { gold: loot.gold, gear: loot.gear } }, root, x: t.x, z: t.z, opened, lidT: opened ? 1 : 0 };
+    chestStates.push(state);
+    applyChestVisuals(state);
+  });
+}
+
+function applyChestVisuals(c) {
+  if (!c) return;
+  const ud = c.root.userData;
+  const open = c.lidT > 0.05;
   if (ud.glow) ud.glow.visible = open;
   if (ud.coins) ud.coins.visible = open;
-  const eased = 1 - Math.pow(1 - chestState.lidT, 3);
+  const eased = 1 - Math.pow(1 - c.lidT, 3);
   if (ud.lid) ud.lid.rotation.x = (ud.lidSwing ?? -1.95) * eased;
 }
 
@@ -370,7 +432,7 @@ function rebuildProps() {
   scene.add(propGroup);
   colliders = [];
   breakables = [];
-  chestState = null;
+  chestStates = [];
   doorState = null;
   gateState = null;
   beaconState = null;
@@ -383,7 +445,7 @@ function rebuildProps() {
   buildGate(propGroup);
   buildBeacon(propGroup);
   buildKey(propGroup);
-  buildChest(propGroup);
+  buildChests(propGroup);
   syncVisuals();
   if (doorState) doorState.openT = flags.doorOpen ? 1 : 0;
   if (gateState) gateState.openT = flags.gateOpen ? 1 : 0;
@@ -408,7 +470,7 @@ export function resetLevel(saveFlags = {}) {
   openedChests = new Set((saveFlags.openedChests || []).map(Number));
   walked = new Uint8Array(cols * rows);
   rebuildProps();
-  if (chestState) { chestState.lidT = chestState.opened ? 1 : 0; applyChestVisuals(); }
+  for (const c of chestStates) { c.lidT = c.opened ? 1 : 0; applyChestVisuals(c); }
 }
 
 // ---------------------------------------------------------------- build
@@ -445,10 +507,14 @@ export function getInfo() {
   const beacon = findTile('B');
   const door = findTile('D');
   const chest = findTile('C');
+  const chests = findTiles('C').map((t, i) => {
+    const d = chestDefs()[i] || { id: i + 1 };
+    return { id: d.id ?? i + 1, x: t.x, z: t.z, c: t.c, r: t.r };
+  });
   const warden = findTile('W');
   return {
     start: { x: start.x, z: start.z },
-    exit, key, beacon, door, chest, warden,
+    exit, key, beacon, door, chest, chests, warden,
     dims: { cols, rows, tile: TILE },
   };
 }
@@ -490,7 +556,7 @@ export function checkBeacon(pos) {
   const def = findTile('B');
   if (!def) return false;
   const dx = pos.x - def.x, dz = pos.z - def.z;
-  if (dx * dx + dz * dz > 2.3 * 2.3) return false;
+  if (dx * dx + dz * dz > 2.7 * 2.7) return false;
   flags.beaconLit = true;
   flags.gateOpen = true;
   applyBeaconVisual();
@@ -507,12 +573,15 @@ export function checkExit(pos) {
 
 /** Open the chest when the hero gets close. Returns loot info once. */
 export function checkChest(pos) {
-  if (!chestState || chestState.opened) return null;
-  const dx = pos.x - chestState.x, dz = pos.z - chestState.z;
-  if (dx * dx + dz * dz > 2.1 * 2.1) return null;
-  chestState.opened = true;
-  openedChests.add(chestState.def.id);
-  return { id: chestState.def.id, x: chestState.x, z: chestState.z, loot: chestState.def.loot };
+  for (const c of chestStates) {
+    if (c.opened) continue;
+    const dx = pos.x - c.x, dz = pos.z - c.z;
+    if (dx * dx + dz * dz > 2.1 * 2.1) continue;
+    c.opened = true;
+    openedChests.add(c.def.id);
+    return { id: c.def.id, x: c.x, z: c.z, loot: c.def.loot };
+  }
+  return null;
 }
 
 export function findNearestBreakable() { return null; }
@@ -655,9 +724,11 @@ export function update(dt) {
     keyState.root.position.y = 1.05 + Math.sin(keyState.phase * 2.4) * 0.14;
     keyState.root.rotation.y += dt * 1.5;
   }
-  if (chestState && chestState.lidT < (chestState.opened ? 1 : 0)) {
-    chestState.lidT = Math.min(1, chestState.lidT + dt * 3.2);
-    applyChestVisuals();
+  for (const c of chestStates) {
+    if (c.lidT < (c.opened ? 1 : 0)) {
+      c.lidT = Math.min(1, c.lidT + dt * 3.2);
+      applyChestVisuals(c);
+    }
   }
 }
 
