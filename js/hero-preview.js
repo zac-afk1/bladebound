@@ -30,9 +30,9 @@ const ATTACK_CLIPS = ['Slash_A', 'Heavy'];
 // Framing: world height/width the camera must show. The hero stands at y = 0 and
 // is about 2.0 tall. The top margin leaves room for the mage hat (about 2.6), and
 // the bottom margin leaves room for the mage robe, which dips below the feet line.
-const LOOK_Y = 1.22;
-const FIT_HEIGHT = 3.0;
-const FIT_WIDTH = 2.2;
+const LOOK_Y = 1.32;
+const FIT_HEIGHT = 2.76;
+const FIT_WIDTH = 2.3;
 const CAM_DIR = new THREE.Vector3(0.17, 0.16, 1).normalize();
 const TARGET = new THREE.Vector3(0, LOOK_Y, 0);
 
