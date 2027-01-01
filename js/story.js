@@ -201,7 +201,7 @@ export const STORY = {
     kicker: 'The last beacon burns here',
     goalIdle: 'Talk to Mother Sael. Pick a level at the Ember Gate.',
     goalNext: 'The Hall of Bones is open. Pick it at the Ember Gate.',
-    goalDone: 'The Hall of Bones is clear. More levels are coming soon.',
+    goalDone: 'The Hall of Bones is clear. The Ossuary is open at the Ember Gate.',
     talk: 'Talk to',
     saelName: 'Mother Sael',
     saelRole: 'Fire keeper',

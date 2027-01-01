@@ -126,7 +126,11 @@ export function createHubUI(opts = {}) {
   let pipTab = 'sell';
   let noteTimer = 0;
   let lastSaelKey = null;
-  const OPEN_LEVELS = new Set(['ashen-gate', 'hall-of-bones']);
+  // Levels whose map is built and can be entered.
+  const PLAYABLE = new Set(['ashen-gate', 'hall-of-bones']);
+  // Levels the gate list shows as open (Sael's "next level is open" talk uses this too).
+  // The Ossuary opens once the Hall of Bones is cleared; its hall is not built yet.
+  const OPEN_LEVELS = new Set(['ashen-gate', 'hall-of-bones', 'ossuary']);
 
   function isOpen() { return current !== null; }
 
@@ -148,9 +152,11 @@ export function createHubUI(opts = {}) {
   }
 
   // The Ashen Gate is always open. The Hall of Bones opens when the Ashen Gate is cleared.
+  // The Ossuary opens when the Hall of Bones is cleared.
   function isLevelOpen(key, cleared) {
     if (key === 'ashen-gate') return true;
     if (key === 'hall-of-bones') return cleared.includes('ashen-gate');
+    if (key === 'ossuary') return cleared.includes('hall-of-bones');
     return false;
   }
 
@@ -263,7 +269,8 @@ export function createHubUI(opts = {}) {
       btn.setAttribute('data-level', lv.key);
       if (open) {
         btn.id = 'gate-enter-' + lv.key;
-        btn.addEventListener('click', () => onEnterLevel(lv.key));
+        if (PLAYABLE.has(lv.key)) btn.addEventListener('click', () => onEnterLevel(lv.key));
+        else btn.addEventListener('click', () => setNote(`${lv.name} is open, but the hall is not ready yet.`, false));
       } else {
         btn.addEventListener('click', () => {
           setNote(`${lv.name} ${H.lockedNote}`, false);
